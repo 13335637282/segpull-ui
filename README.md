@@ -2,7 +2,7 @@
 
 [`segpull`](https://pypi.org/project/segpull/) 的 Web 与 Qt 图形界面。下载、探测、分片、断点续传、限速、校验全部复用 `segpull` 核心；本仓库只负责任务队列、进度呈现和交互。
 
-> 状态：`0.1.0`，Web MVP 与 Qt MVP 已可用。原生 C++ 后端由 `segpull` 提供；不可用时自动回退到纯 Python。
+> 状态：`0.1.0`，已发布到 [PyPI](https://pypi.org/project/segpull-ui/)。Web MVP 与 Qt MVP 已可用。原生 C++ 后端由 `segpull` 提供；不可用时自动回退到纯 Python。
 
 ## 功能
 
@@ -18,7 +18,19 @@
 
 要求 Python 3.11+。`segpull` 会作为依赖自动安装。
 
-### Web
+### 从 PyPI 安装
+
+```powershell
+python -m pip install "segpull-ui[web]"
+```
+
+Qt：
+
+```powershell
+python -m pip install "segpull-ui[qt]"
+```
+
+### 从源码安装
 
 ```powershell
 py -3.11 -m venv .venv
@@ -145,7 +157,7 @@ Web 测试使用 `fastapi.testclient` 和 `FakeDownloader`，不会访问公网�
 
 ## 发布
 
-`segpull-ui` 的 PyPI 名称尚未确认；在名称可用前只发布 GitHub 源码/构建产物。发布前检查：
+`segpull-ui` 0.1.0 已发布到 PyPI；GitHub tag `v0.1.0` 对应同一版本。发布前检查：
 
 1. `pyproject.toml`、`__init__.py` 版本一致。
 2. Web 与 Qt 冒烟通过。
