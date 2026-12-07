@@ -81,6 +81,15 @@ python -m pip install -e ".[all]"
 
 任务队列会持久化到用户状态文件（Windows 默认 `%APPDATA%\segpull-ui\jobs.json`，其他平台 `~/.segpull-ui/jobs.json`），可用 `SEGPULL_UI_STATE` 指定路径。进程重启后，未结束的任务会重新入队，核心根据分片和状态文件继续下载；已完成/失败/取消的任务也会保留在列表中，方便查看或重试。
 
+队列支持按文件名/URL 搜索、按状态筛选、一键重试全部失败任务，也可以把 URL 直接拖到链接输入框。浏览器的目录选择器不能给出服务器本机路径，保存目录仍需手动填写。
+
+### Web 安全
+
+- 默认只监听 `127.0.0.1`，且**没有身份认证**；不要直接暴露到公网，远程使用请放在带认证的反向代理后面。
+- 不启用 CORS；页面只请求同源 API。
+- 所有响应带 `Content-Security-Policy`、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer` 等响应头。
+- 任务只接受 `http://` / `https://` URL；服务端错误不会回显敏感配置。
+
 ## HTTP API
 
 | 方法 | 路径 | 说明 |

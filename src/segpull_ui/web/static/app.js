@@ -1,6 +1,7 @@
 "use strict";
 
 const jobs = new Map();
+const filters = { text: "", status: "all" };
 let renderQueued = false;
 let toastTimer = null;
 
@@ -36,6 +37,9 @@ const dom = {
   submit: document.getElementById("submit-btn"),
   clear: document.getElementById("clear-btn"),
   jobs: document.getElementById("jobs"),
+  jobSearch: document.getElementById("job-search"),
+  jobStatusFilter: document.getElementById("job-status-filter"),
+  retryFailed: document.getElementById("retry-failed"),
   empty: document.getElementById("empty-state"),
   backendPill: document.getElementById("backend-pill"),
   backendLabel: document.getElementById("backend-label"),
@@ -222,14 +226,42 @@ function renderJob(job) {
   return card;
 }
 
+function matchesFilter(job) {
+  const text = filters.text.trim().toLowerCase();
+  if (text) {
+    const haystack = `${filenameOf(job)} ${job.url || ""}`.toLowerCase();
+    if (!haystack.includes(text)) return false;
+  }
+  if (filters.status === "all") return true;
+  if (filters.status === "active") {
+    return ["queued", "running", "cancelling"].includes(job.status);
+  }
+  return job.status === filters.status;
+}
+
 function render() {
   renderQueued = false;
   const fragment = document.createDocumentFragment();
-  const ordered = [...jobs.values()].sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
+  const ordered = [...jobs.values()]
+    .sort((a, b) => (a.created_at || 0) - (b.created_at || 0))
+    .filter(matchesFilter);
   for (const job of ordered) fragment.appendChild(renderJob(job));
   dom.jobs.replaceChildren();
   if (!ordered.length) {
-    dom.jobs.appendChild(dom.empty);
+    const empty = el("div", "empty");
+    empty.id = "empty-state";
+    empty.appendChild(el("div", "empty-icon", "↓"));
+    empty.appendChild(el("h3", "", jobs.size ? "没有匹配的任务" : "队列为空"));
+    empty.appendChild(
+      el(
+        "p",
+        "",
+        jobs.size
+          ? "调整搜索关键词或状态筛选条件。"
+          : "在左侧粘贴一个或多个下载链接，任务会实时出现在这里。",
+      ),
+    );
+    dom.jobs.appendChild(empty);
   } else {
     dom.jobs.appendChild(fragment);
   }
@@ -545,9 +577,60 @@ async function handleAction(event) {
   }
 }
 
+async function retryAllFailed() {
+  const failed = [...jobs.values()].filter((job) => job.status === "failed");
+  if (!failed.length) {
+    showToast("没有失败任务需要重试");
+    return;
+  }
+  dom.retryFailed.disabled = true;
+  let retried = 0;
+  try {
+    for (const job of failed) {
+      try {
+        const payload = await requestJSON(`/api/jobs/${job.id}/retry`, { method: "POST" });
+        applyJob(payload.job);
+        retried += 1;
+      } catch (error) {
+        showToast(`${filenameOf(job)}：${error.message}`, true);
+        break;
+      }
+    }
+  } finally {
+    dom.retryFailed.disabled = false;
+  }
+  showToast(`已重试 ${retried} 个失败任务`);
+}
+
 dom.form.addEventListener("submit", submitForm);
 dom.clear.addEventListener("click", () => {
   dom.urls.value = "";
+  dom.urls.focus();
+});
+dom.jobSearch.addEventListener("input", () => {
+  filters.text = dom.jobSearch.value;
+  scheduleRender();
+});
+dom.jobStatusFilter.addEventListener("change", () => {
+  filters.status = dom.jobStatusFilter.value;
+  scheduleRender();
+});
+dom.retryFailed.addEventListener("click", retryAllFailed);
+dom.urls.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  dom.urls.classList.add("drop-target");
+});
+dom.urls.addEventListener("dragleave", () => dom.urls.classList.remove("drop-target"));
+dom.urls.addEventListener("drop", (event) => {
+  event.preventDefault();
+  dom.urls.classList.remove("drop-target");
+  const dropped = event.dataTransfer.getData("text/uri-list") || event.dataTransfer.getData("text/plain");
+  const lines = String(dropped || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
+  if (!lines.length) return;
+  dom.urls.value = [dom.urls.value.trim(), ...lines].filter(Boolean).join("\n");
   dom.urls.focus();
 });
 dom.jobs.addEventListener("click", handleAction);

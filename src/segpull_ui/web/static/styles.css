@@ -502,3 +502,29 @@ button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 .plugin-description { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
 .plugin-fields { display: flex; flex-wrap: wrap; gap: 6px; }
 .plugin-chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; color: var(--muted); font-size: 11px; }
+
+.queue-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.queue-tools input[type="search"] {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.queue-tools select {
+  flex: 0 1 140px;
+}
+
+.queue-tools .secondary {
+  flex: 0 0 auto;
+}
+
+.job textarea.drop-target,
+#urls.drop-target {
+  border-color: var(--accent, #ff8a3d);
+  box-shadow: 0 0 0 3px rgba(255, 138, 61, 0.16);
+}

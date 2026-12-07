@@ -172,6 +172,18 @@
         </div>
       </div>
 
+      <div class="queue-tools">
+        <input id="job-search" type="search" placeholder="搜索文件名或 URL" aria-label="搜索任务">
+        <select id="job-status-filter" aria-label="按状态筛选">
+          <option value="all">全部状态</option>
+          <option value="active">进行中</option>
+          <option value="completed">已完成</option>
+          <option value="failed">失败</option>
+          <option value="cancelled">已取消</option>
+        </select>
+        <button class="secondary" id="retry-failed" type="button">重试全部失败</button>
+      </div>
+
       <div class="jobs" id="jobs">
         <div class="empty" id="empty-state">
           <div class="empty-icon">↓</div>

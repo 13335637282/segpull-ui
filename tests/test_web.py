@@ -54,6 +54,11 @@ class TestWebAPI(unittest.TestCase):
         index = self.client.get("/")
         self.assertEqual(index.status_code, 200)
         self.assertIn("segpull", index.text)
+        self.assertEqual(index.headers["x-content-type-options"], "nosniff")
+        self.assertEqual(index.headers["x-frame-options"], "DENY")
+        self.assertIn("content-security-policy", index.headers)
+        self.assertIn('id="job-search"', index.text)
+        self.assertIn('id="retry-failed"', index.text)
         health = self.client.get("/api/health")
         self.assertEqual(health.status_code, 200)
         self.assertEqual(health.json()["status"], "ok")
@@ -180,6 +185,9 @@ class TestWebAPI(unittest.TestCase):
         self.assertIn('id="plugin-panels"', self.client.get("/").text)
         self.assertIn("verify_tls", js.text)
         self.assertIn("renderPluginPanels", js.text)
+        self.assertIn("matchesFilter", js.text)
+        self.assertIn("retryAllFailed", js.text)
+        self.assertIn('addEventListener("drop"', js.text)
 
 
 class TestStaticPaths(unittest.TestCase):
