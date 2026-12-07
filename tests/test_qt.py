@@ -43,6 +43,22 @@ class TestAddDownloadDialog(unittest.TestCase):
         finally:
             dialog.deleteLater()
 
+    def test_network_options_are_mapped(self) -> None:
+        """Low-speed, proxy and header fields reach the service options."""
+        dialog = AddDownloadDialog()
+        try:
+            dialog.low_speed_limit.setText("10K")
+            dialog.low_speed_time.setValue(4)
+            dialog.proxy.setText("http://127.0.0.1:7890")
+            dialog.headers.setPlainText('{"Authorization": "Bearer x"}')
+            options = dialog.values()["options"]
+            self.assertEqual(options["low_speed_limit"], "10K")
+            self.assertEqual(options["low_speed_time"], 4)
+            self.assertEqual(options["proxy"], "http://127.0.0.1:7890")
+            self.assertEqual(options["headers"], {"Authorization": "Bearer x"})
+        finally:
+            dialog.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

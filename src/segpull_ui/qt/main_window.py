@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -119,6 +120,17 @@ class AddDownloadDialog(QDialog):
         self.retry_limit_per_minute.setValue(30)
         self.retry_limit_per_minute.setSpecialValueText("不限")
         self.retry_limit_per_minute.setToolTip("滑动 60 秒窗口内的重试次数上限；0 表示不限。")
+        self.low_speed_limit = QLineEdit()
+        self.low_speed_limit.setPlaceholderText("如 10K，留空关闭")
+        self.low_speed_time = QSpinBox()
+        self.low_speed_time.setRange(1, 3600)
+        self.low_speed_time.setValue(10)
+        self.low_speed_time.setSuffix(" 秒")
+        self.proxy = QLineEdit()
+        self.proxy.setPlaceholderText("http://127.0.0.1:7890，留空直连")
+        self.headers = QPlainTextEdit()
+        self.headers.setPlaceholderText('{"Authorization": "Bearer ..."}')
+        self.headers.setFixedHeight(64)
         self.expected_hash = QLineEdit()
         self.expected_hash.setPlaceholderText("可选，SHA-256")
         self.verify_tls = QCheckBox("校验 SSL 证书")
@@ -136,6 +148,10 @@ class AddDownloadDialog(QDialog):
         form.addRow("分片大小", self.chunk_size)
         form.addRow("最大重试", self.max_retries)
         form.addRow("每分钟重试", self.retry_limit_per_minute)
+        form.addRow("低速阈值", self.low_speed_limit)
+        form.addRow("低速持续", self.low_speed_time)
+        form.addRow("代理", self.proxy)
+        form.addRow("请求头", self.headers)
         form.addRow("期望哈希", self.expected_hash)
         form.addRow("SSL", self.verify_tls)
 
@@ -155,10 +171,30 @@ class AddDownloadDialog(QDialog):
         if chosen:
             self.dest.setText(chosen)
 
+    def _headers_value(self) -> dict[str, str]:
+        """Parse request headers from the JSON textarea."""
+        text = self.headers.toPlainText().strip()
+        if not text:
+            return {}
+        try:
+            value = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"请求头不是合法 JSON：{exc}") from exc
+        if not isinstance(value, dict) or not all(
+            isinstance(key, str) and isinstance(item, str) for key, item in value.items()
+        ):
+            raise ValueError("请求头必须是 JSON 对象，且键和值都是字符串")
+        return value
+
     def _validate(self) -> None:
         """Reject empty input before closing."""
         if not self.urls.toPlainText().strip():
             QMessageBox.warning(self, "缺少链接", "请至少输入一个下载链接。")
+            return
+        try:
+            self._headers_value()
+        except ValueError as exc:
+            QMessageBox.warning(self, "请求头格式错误", str(exc))
             return
         self.accept()
 
@@ -180,6 +216,14 @@ class AddDownloadDialog(QDialog):
             options["rate_limit"] = self.rate_limit.text().strip()
         if self.chunk_size.text().strip():
             options["chunk_size"] = self.chunk_size.text().strip()
+        if self.low_speed_limit.text().strip():
+            options["low_speed_limit"] = self.low_speed_limit.text().strip()
+            options["low_speed_time"] = self.low_speed_time.value()
+        if self.proxy.text().strip():
+            options["proxy"] = self.proxy.text().strip()
+        headers = self._headers_value()
+        if headers:
+            options["headers"] = headers
         if self.expected_hash.text().strip():
             options["expected_hash"] = self.expected_hash.text().strip()
         return {"urls": urls, "options": options}

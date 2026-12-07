@@ -195,7 +195,7 @@ python -m compileall -q src tests
 node --check src/segpull_ui/web/static/app.js
 ```
 
-Web 测试使用 `fastapi.testclient` 和 `FakeDownloader`，不会访问公网。核心下载行为由 `segpull` 自己的 61 个测试覆盖。
+Web 测试使用 `fastapi.testclient` 和 `FakeDownloader`，不会访问公网。核心下载行为由 `segpull` 自己的 84 个测试覆盖；UI 当前 30 个测试。
 
 ## 限制
 
