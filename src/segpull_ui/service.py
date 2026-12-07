@@ -142,8 +142,8 @@ class DownloadService:
 
         ``overrides`` are applied to a copy of the service's base config, so a
         caller can set ``threads``, ``thread_mode``, ``chunk_size``,
-        ``rate_limit`` or ``expected_hash`` per download without mutating the
-        shared config.
+        ``rate_limit``, ``expected_hash`` or ``verify_tls`` per download without
+        mutating the shared config.
         """
         url = str(url).strip()
         if not url.startswith(("http://", "https://")):

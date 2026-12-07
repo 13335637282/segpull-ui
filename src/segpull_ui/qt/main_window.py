@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -95,6 +96,9 @@ class AddDownloadDialog(QDialog):
         self.chunk_size.setPlaceholderText("如 4M")
         self.expected_hash = QLineEdit()
         self.expected_hash.setPlaceholderText("可选，SHA-256")
+        self.verify_tls = QCheckBox("校验 SSL 证书")
+        self.verify_tls.setChecked(True)
+        self.verify_tls.setToolTip("关闭后接受自签名或过期证书，仅建议在可信内网使用。")
 
         form = QFormLayout()
         form.addRow("下载链接", self.urls)
@@ -104,6 +108,7 @@ class AddDownloadDialog(QDialog):
         form.addRow("限速", self.rate_limit)
         form.addRow("分片大小", self.chunk_size)
         form.addRow("期望哈希", self.expected_hash)
+        form.addRow("SSL", self.verify_tls)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -134,6 +139,7 @@ class AddDownloadDialog(QDialog):
         options: dict[str, Any] = {
             "threads": self.threads.value(),
             "thread_mode": self.mode.currentText(),
+            "verify_tls": self.verify_tls.isChecked(),
         }
         if self.dest.text().strip():
             options["dest"] = self.dest.text().strip()

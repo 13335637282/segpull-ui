@@ -15,6 +15,7 @@ const dom = {
   maxRetries: document.getElementById("max-retries"),
   timeoutMs: document.getElementById("timeout-ms"),
   expectedHash: document.getElementById("expected-hash"),
+  verifyTls: document.getElementById("verify-tls"),
   overwrite: document.getElementById("overwrite"),
   submit: document.getElementById("submit-btn"),
   clear: document.getElementById("clear-btn"),
@@ -314,6 +315,7 @@ async function submitForm(event) {
   if (dom.maxRetries.value) base.max_retries = Number(dom.maxRetries.value);
   if (dom.timeoutMs.value) base.timeout_ms = Number(dom.timeoutMs.value);
   if (dom.expectedHash.value.trim()) base.expected_hash = dom.expectedHash.value.trim();
+  base.verify_tls = dom.verifyTls.checked;
   if (dom.overwrite.checked) base.overwrite = true;
 
   dom.submit.disabled = true;

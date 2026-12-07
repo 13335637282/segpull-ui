@@ -8,6 +8,7 @@
 
 - 多 URL 批量入队，逐文件并发下载
 - 每个任务独立设置线程数、线程模式、分片大小、限速、重试、超时和 SHA-256
+- 可选择是否校验 HTTPS/SSL 证书；关闭后支持自签名或过期证书（仅建议可信内网）
 - 实时进度：百分比、速度、剩余时间、线程条、重试次数
 - 取消、重试、移除任务；失败信息直接显示在卡片上
 - Web 端使用 SSE 推送，刷新页面不丢任务状态
@@ -101,11 +102,14 @@ python -m pip install -e ".[all]"
   "chunk_size": "4M",
   "expected_hash": "0123...",
   "max_retries": 5,
-  "timeout_ms": 3000
+  "timeout_ms": 3000,
+  "verify_tls": true
 }
 ```
 
 SSE 事件类型：`snapshot`、`job.created`、`job.updated`、`job.progress`、`job.threads`、`job.removed`。
+
+`verify_tls` 默认为 `true`；设为 `false` 后忽略 HTTPS 证书校验，适用于自签名证书或测试环境，不建议在不可信网络使用。
 
 ## 作为库使用
 

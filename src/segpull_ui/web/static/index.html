@@ -91,6 +91,10 @@
             <input id="expected-hash" type="text" placeholder="64 位十六进制">
           </label>
           <label class="check">
+            <input id="verify-tls" type="checkbox" checked>
+            <span>校验 SSL 证书 <small>关闭后接受自签名/过期证书，不安全</small></span>
+          </label>
+          <label class="check">
             <input id="overwrite" type="checkbox">
             <span>覆盖已存在的完整文件</span>
           </label>

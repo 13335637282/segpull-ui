@@ -36,6 +36,7 @@ class JobCreate(BaseModel):
     timeout_ms: int | None = Field(default=None, ge=100, le=120_000)
     overwrite: bool | None = None
     verify: bool | None = None
+    verify_tls: bool | None = None
 
 
 def _job_payload(job: Job) -> dict[str, Any]:

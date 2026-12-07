@@ -160,6 +160,18 @@ class TestDownloadService(unittest.TestCase):
         self.assertEqual(FakeDownloader.instances[-1].config.threads, 4)
         self.assertIsNotNone(FakeDownloader.instances[-1].config.rate_limit)
 
+    def test_verify_tls_override(self) -> None:
+        """TLS certificate verification can be disabled per job."""
+        job = self.service.add_job(
+            "https://example.test/self-signed.bin",
+            verify_tls=False,
+        )
+        wait_for(
+            self.service,
+            lambda rows: rows[0]["id"] == job.id and rows[0]["status"] == "completed",
+        )
+        self.assertFalse(FakeDownloader.instances[-1].config.verify_tls)
+
     def test_invalid_url_is_rejected(self) -> None:
         """Only HTTP(S) URLs are accepted."""
         with self.assertRaises(ValueError):

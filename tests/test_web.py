@@ -89,6 +89,21 @@ class TestWebAPI(unittest.TestCase):
         one = self.client.get(f"/api/jobs/{job_id}")
         self.assertEqual(one.json()["job"]["id"], job_id)
 
+    def test_create_with_tls_verification_disabled(self) -> None:
+        """The API accepts verify_tls=false for self-signed endpoints."""
+        response = self.client.post(
+            "/api/jobs",
+            json={
+                "url": "https://example.test/self-signed.bin",
+                "verify_tls": False,
+            },
+        )
+        self.assertEqual(response.status_code, 201)
+        job_id = response.json()["job"]["id"]
+        completed = self._wait_completed(job_id)
+        self.assertEqual(completed["status"], "completed")
+        self.assertFalse(FakeDownloader.instances[-1].config.verify_tls)
+
     def test_retry_and_delete(self) -> None:
         """Finished jobs can be retried and removed."""
         created = self.client.post(
@@ -121,6 +136,8 @@ class TestWebAPI(unittest.TestCase):
         self.assertEqual(js.status_code, 200)
         self.assertIn("--accent", css.text)
         self.assertIn("EventSource", js.text)
+        self.assertIn('id="verify-tls"', self.client.get("/").text)
+        self.assertIn("verify_tls", js.text)
 
 
 class TestStaticPaths(unittest.TestCase):
