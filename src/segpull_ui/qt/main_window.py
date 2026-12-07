@@ -1,0 +1,341 @@
+"""Main window for the PySide6 frontend."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QToolBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..service import DownloadService
+
+STATUS_LABELS = {
+    "queued": "排队中",
+    "running": "下载中",
+    "cancelling": "取消中",
+    "completed": "已完成",
+    "failed": "失败",
+    "cancelled": "已取消",
+}
+STATUS_COLORS = {
+    "queued": "#7db8ff",
+    "running": "#ffb45a",
+    "cancelling": "#8b97a8",
+    "completed": "#6ee7a8",
+    "failed": "#ff6b78",
+    "cancelled": "#8b97a8",
+}
+
+
+def _format_bytes(value: float | int | None) -> str:
+    """Format a byte count for the table."""
+    if not value or value <= 0:
+        return "0 B"
+    units = ["B", "KiB", "MiB", "GiB", "TiB"]
+    size = float(value)
+    index = 0
+    while size >= 1024 and index < len(units) - 1:
+        size /= 1024
+        index += 1
+    return f"{size:.1f} {units[index]}"
+
+
+class AddDownloadDialog(QDialog):
+    """Collect one or more URLs and per-download options."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        """Build the dialog."""
+        super().__init__(parent)
+        self.setWindowTitle("新建下载")
+        self.resize(560, 430)
+
+        self.urls = QPlainTextEdit()
+        self.urls.setPlaceholderText("每行一个 URL，例如：\nhttps://example.com/file.zip")
+        self.dest = QLineEdit()
+        self.dest.setPlaceholderText("留空使用当前目录")
+        browse = QPushButton("浏览…")
+        browse.clicked.connect(self._browse)
+        dest_row = QHBoxLayout()
+        dest_row.addWidget(self.dest, 1)
+        dest_row.addWidget(browse)
+
+        self.threads = QSpinBox()
+        self.threads.setRange(1, 64)
+        self.threads.setValue(8)
+        self.mode = QComboBox()
+        self.mode.addItems(["fixed", "dynamic"])
+        self.rate_limit = QLineEdit()
+        self.rate_limit.setPlaceholderText("如 2M，留空不限")
+        self.chunk_size = QLineEdit()
+        self.chunk_size.setPlaceholderText("如 4M")
+        self.expected_hash = QLineEdit()
+        self.expected_hash.setPlaceholderText("可选，SHA-256")
+
+        form = QFormLayout()
+        form.addRow("下载链接", self.urls)
+        form.addRow("保存目录", dest_row)
+        form.addRow("线程数", self.threads)
+        form.addRow("线程模式", self.mode)
+        form.addRow("限速", self.rate_limit)
+        form.addRow("分片大小", self.chunk_size)
+        form.addRow("期望哈希", self.expected_hash)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self._validate)
+        buttons.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(buttons)
+
+    def _browse(self) -> None:
+        """Choose a destination directory."""
+        chosen = QFileDialog.getExistingDirectory(self, "选择保存目录")
+        if chosen:
+            self.dest.setText(chosen)
+
+    def _validate(self) -> None:
+        """Reject empty input before closing."""
+        if not self.urls.toPlainText().strip():
+            QMessageBox.warning(self, "缺少链接", "请至少输入一个下载链接。")
+            return
+        self.accept()
+
+    def values(self) -> dict[str, Any]:
+        """Return the dialog values in the service's keyword format."""
+        urls = [line.strip() for line in self.urls.toPlainText().splitlines() if line.strip()]
+        options: dict[str, Any] = {
+            "threads": self.threads.value(),
+            "thread_mode": self.mode.currentText(),
+        }
+        if self.dest.text().strip():
+            options["dest"] = self.dest.text().strip()
+        if self.rate_limit.text().strip():
+            options["rate_limit"] = self.rate_limit.text().strip()
+        if self.chunk_size.text().strip():
+            options["chunk_size"] = self.chunk_size.text().strip()
+        if self.expected_hash.text().strip():
+            options["expected_hash"] = self.expected_hash.text().strip()
+        return {"urls": urls, "options": options}
+
+
+class MainWindow(QMainWindow):
+    """Display the queue and expose the common job actions."""
+
+    columns = ["状态", "文件", "进度", "大小", "速度", "剩余", "线程", "保存位置", "错误"]
+
+    def __init__(self, service: DownloadService) -> None:
+        """Create the window around a shared download service."""
+        super().__init__()
+        self.service = service
+        self.setWindowTitle("segpull UI")
+        self.resize(1180, 680)
+        self._build_ui()
+
+        self.timer = QTimer(self)
+        self.timer.setInterval(500)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start()
+        self.refresh()
+
+    def _build_ui(self) -> None:
+        """Create the toolbar, table and status bar."""
+        toolbar = QToolBar("任务")
+        toolbar.setMovable(False)
+        self.addToolBar(toolbar)
+
+        add_action = toolbar.addAction("新建下载")
+        add_action.triggered.connect(self._add_download)
+        self.cancel_action = toolbar.addAction("取消")
+        self.cancel_action.triggered.connect(self._cancel_selected)
+        self.retry_action = toolbar.addAction("重试")
+        self.retry_action.triggered.connect(self._retry_selected)
+        self.remove_action = toolbar.addAction("移除")
+        self.remove_action.triggered.connect(self._remove_selected)
+        open_action = toolbar.addAction("打开目录")
+        open_action.triggered.connect(self._open_folder)
+
+        self.table = QTableWidget(0, len(self.columns))
+        self.table.setHorizontalHeaderLabels(self.columns)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setAlternatingRowColors(True)
+        header = self.table.horizontalHeader()
+        header.setStretchLastSection(True)
+        for index in (0, 4, 5, 6):
+            self.table.setColumnWidth(index, 86)
+        self.table.setColumnWidth(1, 250)
+        self.table.setColumnWidth(2, 170)
+        self.table.setColumnWidth(7, 260)
+
+        central = QWidget()
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.addWidget(self.table)
+        self.setCentralWidget(central)
+
+        self.status_label = QLabel()
+        self.statusBar().addWidget(self.status_label)
+
+    def _add_download(self) -> None:
+        """Open the add dialog and enqueue each URL."""
+        dialog = AddDownloadDialog(self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        values = dialog.values()
+        added = 0
+        errors: list[str] = []
+        for url in values["urls"]:
+            try:
+                self.service.add_job(url, **values["options"])
+                added += 1
+            except Exception as exc:  # noqa: BLE001 - shown to the user
+                errors.append(f"{url}: {exc}")
+        if errors:
+            QMessageBox.warning(self, "部分任务未创建", "\n".join(errors[:8]))
+        if added:
+            self.refresh()
+
+    def _selected_job_id(self) -> str | None:
+        """Return the selected job id, if any."""
+        row = self.table.currentRow()
+        if row < 0:
+            return None
+        item = self.table.item(row, 0)
+        return item.data(256) if item else None  # Qt.UserRole == 256
+
+    def _cancel_selected(self) -> None:
+        """Cancel the current job."""
+        job_id = self._selected_job_id()
+        if job_id:
+            self.service.cancel(job_id)
+            self.refresh()
+
+    def _retry_selected(self) -> None:
+        """Retry the current finished job."""
+        job_id = self._selected_job_id()
+        if job_id:
+            self.service.retry(job_id)
+            self.refresh()
+
+    def _remove_selected(self) -> None:
+        """Remove the current finished job from the table."""
+        job_id = self._selected_job_id()
+        if job_id:
+            self.service.remove(job_id)
+            self.refresh()
+
+    def _open_folder(self) -> None:
+        """Open the destination folder of the current job."""
+        job_id = self._selected_job_id()
+        if not job_id:
+            return
+        payload = self.service.job(job_id)
+        if not payload:
+            return
+        result = payload.get("result") or {}
+        target = result.get("path") or payload.get("dest")
+        if not target:
+            return
+        path = Path(target)
+        folder = path if path.is_dir() else path.parent
+        if folder.exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+        else:
+            QMessageBox.information(self, "目录不存在", f"目录尚不存在：\n{folder}")
+
+    def refresh(self) -> None:
+        """Pull a snapshot from the service and rebuild the table."""
+        jobs = self.service.snapshot()
+        stats = self.service.stats()
+        selected = self._selected_job_id()
+        self.table.setRowCount(len(jobs))
+        for row, job in enumerate(jobs):
+            status = str(job.get("status", ""))
+            status_item = QTableWidgetItem(STATUS_LABELS.get(status, status))
+            status_item.setData(256, job.get("id"))
+            status_item.setForeground(QColor(STATUS_COLORS.get(status, "#eef2f7")))
+            self.table.setItem(row, 0, status_item)
+
+            filename = (job.get("progress") or {}).get("filename") or Path(
+                (job.get("result") or {}).get("path") or job.get("url", "")
+            ).name
+            self.table.setItem(row, 1, QTableWidgetItem(filename or "—"))
+
+            progress = job.get("progress") or {}
+            percent = float(progress.get("percent") or (100.0 if status == "completed" else 0.0))
+            bar = QProgressBar()
+            bar.setRange(0, 100)
+            bar.setValue(int(max(0, min(100, percent))))
+            bar.setFormat(f"{percent:.1f}%")
+            bar.setTextVisible(True)
+            self.table.setCellWidget(row, 2, bar)
+
+            self.table.setItem(row, 3, QTableWidgetItem(_format_bytes(progress.get("total"))))
+            self.table.setItem(
+                row, 4, QTableWidgetItem(f"{_format_bytes(progress.get('speed'))}/s")
+            )
+            eta = progress.get("eta")
+            self.table.setItem(row, 5, QTableWidgetItem("—" if eta is None else f"{eta:.0f}s"))
+            thread_count = progress.get("threads") or job.get("result", {}).get("threads") or 0
+            self.table.setItem(row, 6, QTableWidgetItem(str(thread_count)))
+            result = job.get("result") or {}
+            self.table.setItem(
+                row,
+                7,
+                QTableWidgetItem(str(result.get("path") or job.get("dest") or "默认目录")),
+            )
+            self.table.setItem(row, 8, QTableWidgetItem(str(job.get("error") or "")))
+
+            if selected and job.get("id") == selected:
+                self.table.selectRow(row)
+
+        self.status_label.setText(
+            f"共 {stats.get('total', 0)} 个任务 · "
+            f"进行中 {stats.get('running', 0)} · "
+            f"完成 {stats.get('completed', 0)} · "
+            f"失败 {stats.get('failed', 0)}"
+        )
+
+    def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt API
+        """Stop timers and cancel work before closing."""
+        self.timer.stop()
+        self.service.shutdown(cancel=True, wait=False)
+        super().closeEvent(event)
+
+
+def run(service: DownloadService | None = None) -> int:
+    """Create the Qt application and show the main window."""
+    app = QApplication.instance() or QApplication(sys.argv)
+    window = MainWindow(service or DownloadService())
+    window.show()
+    return app.exec()

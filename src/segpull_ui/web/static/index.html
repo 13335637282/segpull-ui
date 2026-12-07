@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>segpull · 下载控制台</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="ambient ambient-a"></div>
+  <div class="ambient ambient-b"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32" role="img">
+          <path d="M16 4v15m0 0 6-6m-6 6-6-6M6 25h20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div>
+        <h1>segpull</h1>
+        <p>分片下载 · 断点续传 · 原生加速</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="backend-pill" id="backend-pill" title="当前下载后端">
+        <span class="dot"></span><span id="backend-label">连接中…</span>
+      </div>
+      <a class="ghost-link" href="/docs" target="_blank" rel="noreferrer">API</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel composer" aria-labelledby="composer-title">
+      <div class="panel-heading">
+        <div>
+          <p class="eyebrow">NEW DOWNLOAD</p>
+          <h2 id="composer-title">新建下载</h2>
+        </div>
+        <span class="hint">每行一个 URL</span>
+      </div>
+
+      <form id="download-form" autocomplete="off">
+        <label class="field">
+          <span>下载链接</span>
+          <textarea id="urls" rows="4" placeholder="https://example.com/file.zip&#10;https://example.com/another.iso" required></textarea>
+        </label>
+
+        <label class="field">
+          <span>保存目录 <small>留空使用当前目录</small></span>
+          <input id="dest" type="text" placeholder="D:\Downloads">
+        </label>
+
+        <div class="field-grid">
+          <label class="field">
+            <span>线程数</span>
+            <input id="threads" type="number" min="1" max="64" value="8">
+          </label>
+          <label class="field">
+            <span>线程模式</span>
+            <select id="thread-mode">
+              <option value="fixed">固定</option>
+              <option value="dynamic">动态</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>限速 <small>/ 每文件</small></span>
+            <input id="rate-limit" type="text" placeholder="如 2M，留空不限">
+          </label>
+          <label class="field">
+            <span>分片大小</span>
+            <input id="chunk-size" type="text" placeholder="默认 4M">
+          </label>
+        </div>
+
+        <details class="advanced">
+          <summary>高级选项</summary>
+          <div class="field-grid">
+            <label class="field">
+              <span>最大重试</span>
+              <input id="max-retries" type="number" min="0" max="20" placeholder="5">
+            </label>
+            <label class="field">
+              <span>超时 (ms)</span>
+              <input id="timeout-ms" type="number" min="100" max="120000" placeholder="3000">
+            </label>
+          </div>
+          <label class="field">
+            <span>期望 SHA-256 <small>可选</small></span>
+            <input id="expected-hash" type="text" placeholder="64 位十六进制">
+          </label>
+          <label class="check">
+            <input id="overwrite" type="checkbox">
+            <span>覆盖已存在的完整文件</span>
+          </label>
+        </details>
+
+        <div class="form-actions">
+          <button class="primary" id="submit-btn" type="submit">
+            <span class="btn-label">开始下载</span>
+            <span class="spinner" aria-hidden="true"></span>
+          </button>
+          <button class="secondary" id="clear-btn" type="button">清空</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel jobs-panel" aria-labelledby="jobs-title">
+      <div class="panel-heading jobs-heading">
+        <div>
+          <p class="eyebrow">QUEUE</p>
+          <h2 id="jobs-title">下载队列</h2>
+        </div>
+        <div class="stats" id="stats">
+          <span class="stat"><b id="stat-total">0</b> 全部</span>
+          <span class="stat running"><b id="stat-running">0</b> 进行中</span>
+          <span class="stat done"><b id="stat-completed">0</b> 完成</span>
+          <span class="stat failed"><b id="stat-failed">0</b> 失败</span>
+        </div>
+      </div>
+
+      <div class="jobs" id="jobs">
+        <div class="empty" id="empty-state">
+          <div class="empty-icon">↓</div>
+          <h3>队列为空</h3>
+          <p>在左侧粘贴一个或多个下载链接，任务会实时出现在这里。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,185 @@
+"""FastAPI application serving the segpull web UI and its JSON/SSE API."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import queue
+from pathlib import Path
+from typing import Any, AsyncIterator, Literal
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+import segpull
+
+from ..service import DownloadService, Job
+
+STATIC_DIR = Path(__file__).with_name("static")
+SSE_HEARTBEAT_SECONDS = 15.0
+
+
+class JobCreate(BaseModel):
+    """Validated request body for creating a download job."""
+
+    url: str
+    dest: str | None = None
+    threads: int | None = Field(default=None, ge=1, le=64)
+    thread_mode: Literal["fixed", "dynamic"] | None = None
+    chunk_size: str | int | None = None
+    rate_limit: str | int | None = None
+    expected_hash: str | None = None
+    max_retries: int | None = Field(default=None, ge=0, le=20)
+    timeout_ms: int | None = Field(default=None, ge=100, le=120_000)
+    overwrite: bool | None = None
+    verify: bool | None = None
+
+
+def _job_payload(job: Job) -> dict[str, Any]:
+    """Return a job snapshot for API responses."""
+    return job.to_dict()
+
+
+def _sse(event: str, data: dict[str, Any]) -> str:
+    """Format one Server-Sent Events frame."""
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return f"event: {event}\ndata: {payload}\n\n"
+
+
+def create_app(service: DownloadService | None = None) -> FastAPI:
+    """Build the application, optionally around an existing service."""
+    app = FastAPI(title="segpull UI", version="0.1.0")
+    app.state.service = service or DownloadService()
+
+    if STATIC_DIR.is_dir():
+        app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    @app.get("/", include_in_schema=False)
+    async def index() -> FileResponse:
+        """Serve the single-page frontend."""
+        return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/api/health")
+    async def health() -> dict[str, Any]:
+        """Expose versions and the active downloader backend."""
+        return {
+            "status": "ok",
+            "ui_version": "0.1.0",
+            "segpull_version": segpull.__version__,
+            "backend": segpull.backend_name,
+            "native": bool(segpull.HAS_NATIVE),
+            "backend_info": segpull.backend_info(),
+        }
+
+    @app.get("/api/jobs")
+    async def list_jobs() -> dict[str, Any]:
+        """Return all jobs and status counters."""
+        current = app.state.service
+        return {"jobs": current.snapshot(), "stats": current.stats()}
+
+    @app.post("/api/jobs", status_code=201)
+    async def create_job(body: JobCreate) -> dict[str, Any]:
+        """Queue one HTTP(S) download."""
+        options = body.model_dump(exclude_none=True)
+        url = options.pop("url")
+        dest = options.pop("dest", None)
+        try:
+            job = app.state.service.add_job(url, dest=dest, **options)
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"job": _job_payload(job)}
+
+    @app.get("/api/jobs/{job_id}")
+    async def get_job(job_id: str) -> dict[str, Any]:
+        """Return one job."""
+        payload = app.state.service.job(job_id)
+        if payload is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return {"job": payload}
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    async def cancel_job(job_id: str) -> dict[str, Any]:
+        """Request cancellation."""
+        if not app.state.service.cancel(job_id):
+            raise HTTPException(status_code=404, detail="job not found or finished")
+        return {"ok": True}
+
+    @app.post("/api/jobs/{job_id}/retry")
+    async def retry_job(job_id: str) -> dict[str, Any]:
+        """Requeue a finished job with the same options."""
+        job = app.state.service.retry(job_id)
+        if job is None:
+            raise HTTPException(status_code=409, detail="job is missing or still running")
+        return {"job": _job_payload(job)}
+
+    @app.delete("/api/jobs/{job_id}")
+    async def remove_job(job_id: str) -> dict[str, Any]:
+        """Remove a finished job from the UI state."""
+        if not app.state.service.remove(job_id):
+            raise HTTPException(status_code=409, detail="job is missing or still running")
+        return {"ok": True}
+
+    @app.get("/api/events")
+    async def events(request: Request) -> StreamingResponse:
+        """Stream job updates as Server-Sent Events."""
+        current = app.state.service
+        subscriber = current.events.subscribe()
+
+        async def stream() -> AsyncIterator[str]:
+            """Yield snapshots and live events until the client disconnects."""
+            try:
+                yield _sse(
+                    "snapshot",
+                    {"jobs": current.snapshot(), "stats": current.stats()},
+                )
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        event: dict[str, Any] = await asyncio.to_thread(
+                            subscriber.get, True, SSE_HEARTBEAT_SECONDS
+                        )
+                    except queue.Empty:
+                        yield ": keep-alive\n\n"
+                        continue
+                    yield _sse(str(event.get("type", "message")), event)
+            finally:
+                current.events.unsubscribe(subscriber)
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    return app
+
+
+app = create_app()
+
+
+def main() -> None:
+    """Run the web UI with uvicorn."""
+    parser = argparse.ArgumentParser(description="segpull Web UI")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--concurrency", type=int, default=3)
+    args = parser.parse_args()
+
+    import uvicorn
+
+    if args.concurrency != 3:
+        global app
+        app = create_app(DownloadService(concurrency=args.concurrency))
+    uvicorn.run(app, host=args.host, port=args.port)
+
+
+if __name__ == "__main__":
+    main()

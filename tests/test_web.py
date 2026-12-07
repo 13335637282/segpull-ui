@@ -1,0 +1,138 @@
+"""HTTP tests for the FastAPI frontend."""
+
+from __future__ import annotations
+
+import time
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import mock
+
+from fastapi.testclient import TestClient
+
+from segpull import DownloadConfig
+from segpull_ui.service import DownloadService
+from segpull_ui.web.app import create_app
+
+try:  # unittest discover imports test modules as top-level modules.
+    from .test_service import FakeDownloader
+except ImportError:  # pragma: no cover - discovery fallback
+    from test_service import FakeDownloader
+
+
+class TestWebAPI(unittest.TestCase):
+    """Validate the JSON and HTML surface without a real network."""
+
+    def setUp(self) -> None:
+        """Build an app around the fake downloader."""
+        self.patch = mock.patch("segpull_ui.service.Downloader", FakeDownloader)
+        self.patch.start()
+        self.tmp = TemporaryDirectory()
+        self.service = DownloadService(DownloadConfig(threads=2), concurrency=1)
+        self.app = create_app(self.service)
+        self.client = TestClient(self.app)
+
+    def tearDown(self) -> None:
+        """Close the client, service and patcher."""
+        self.client.close()
+        self.service.shutdown()
+        self.patch.stop()
+        self.tmp.cleanup()
+
+    def _wait_completed(self, job_id: str) -> dict:
+        """Poll the service until the job is finished."""
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            payload = self.service.job(job_id)
+            if payload and payload["status"] in {"completed", "failed", "cancelled"}:
+                return payload
+            time.sleep(0.01)
+        self.fail("job did not finish")
+
+    def test_index_and_health(self) -> None:
+        """The SPA shell and health endpoint are served."""
+        index = self.client.get("/")
+        self.assertEqual(index.status_code, 200)
+        self.assertIn("segpull", index.text)
+        health = self.client.get("/api/health")
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(health.json()["status"], "ok")
+        self.assertIn("backend", health.json())
+        self.assertIn("segpull_version", health.json())
+
+    def test_create_validation(self) -> None:
+        """Non-HTTP URLs are rejected with 400."""
+        response = self.client.post("/api/jobs", json={"url": "file:///etc/passwd"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("http", response.json()["detail"])
+
+    def test_create_list_and_get(self) -> None:
+        """A created job appears in list/get and reaches completion."""
+        response = self.client.post(
+            "/api/jobs",
+            json={
+                "url": "https://example.test/file.bin",
+                "dest": self.tmp.name,
+                "threads": 4,
+                "rate_limit": "1M",
+            },
+        )
+        self.assertEqual(response.status_code, 201)
+        job_id = response.json()["job"]["id"]
+        completed = self._wait_completed(job_id)
+        self.assertEqual(completed["status"], "completed")
+        self.assertEqual(completed["result"]["size"], 100)
+
+        listing = self.client.get("/api/jobs")
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(listing.json()["stats"]["total"], 1)
+        one = self.client.get(f"/api/jobs/{job_id}")
+        self.assertEqual(one.json()["job"]["id"], job_id)
+
+    def test_retry_and_delete(self) -> None:
+        """Finished jobs can be retried and removed."""
+        created = self.client.post(
+            "/api/jobs",
+            json={"url": "https://example.test/file.bin"},
+        ).json()["job"]
+        self._wait_completed(created["id"])
+
+        retried = self.client.post(f"/api/jobs/{created['id']}/retry")
+        self.assertEqual(retried.status_code, 200)
+        new_id = retried.json()["job"]["id"]
+        self.assertNotEqual(new_id, created["id"])
+        self._wait_completed(new_id)
+
+        deleted = self.client.delete(f"/api/jobs/{created['id']}")
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(self.client.get(f"/api/jobs/{created['id']}").status_code, 404)
+
+    def test_missing_job_returns_404(self) -> None:
+        """Unknown job ids are reported consistently."""
+        self.assertEqual(self.client.get("/api/jobs/nope").status_code, 404)
+        self.assertEqual(self.client.post("/api/jobs/nope/cancel").status_code, 404)
+        self.assertEqual(self.client.delete("/api/jobs/nope").status_code, 409)
+
+    def test_static_assets(self) -> None:
+        """CSS and JS are reachable through the mounted static directory."""
+        css = self.client.get("/static/styles.css")
+        js = self.client.get("/static/app.js")
+        self.assertEqual(css.status_code, 200)
+        self.assertEqual(js.status_code, 200)
+        self.assertIn("--accent", css.text)
+        self.assertIn("EventSource", js.text)
+
+
+class TestStaticPaths(unittest.TestCase):
+    """Keep the static directory layout stable for packaging."""
+
+    def test_static_directory_exists(self) -> None:
+        """index.html lives next to app.py."""
+        static = Path(__file__).parents[1] / "src" / "segpull_ui" / "web" / "static"
+        self.assertTrue((static / "index.html").is_file())
+        self.assertTrue((static / "app.js").is_file())
+        self.assertTrue((static / "styles.css").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,379 @@
+"use strict";
+
+const jobs = new Map();
+let renderQueued = false;
+let toastTimer = null;
+
+const dom = {
+  form: document.getElementById("download-form"),
+  urls: document.getElementById("urls"),
+  dest: document.getElementById("dest"),
+  threads: document.getElementById("threads"),
+  threadMode: document.getElementById("thread-mode"),
+  rateLimit: document.getElementById("rate-limit"),
+  chunkSize: document.getElementById("chunk-size"),
+  maxRetries: document.getElementById("max-retries"),
+  timeoutMs: document.getElementById("timeout-ms"),
+  expectedHash: document.getElementById("expected-hash"),
+  overwrite: document.getElementById("overwrite"),
+  submit: document.getElementById("submit-btn"),
+  clear: document.getElementById("clear-btn"),
+  jobs: document.getElementById("jobs"),
+  empty: document.getElementById("empty-state"),
+  backendPill: document.getElementById("backend-pill"),
+  backendLabel: document.getElementById("backend-label"),
+  toast: document.getElementById("toast"),
+  stats: {
+    total: document.getElementById("stat-total"),
+    running: document.getElementById("stat-running"),
+    completed: document.getElementById("stat-completed"),
+    failed: document.getElementById("stat-failed"),
+  },
+};
+
+const STATUS_LABELS = {
+  queued: "排队中",
+  running: "下载中",
+  cancelling: "取消中",
+  completed: "已完成",
+  failed: "失败",
+  cancelled: "已取消",
+};
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function formatBytes(value) {
+  if (!Number.isFinite(value) || value <= 0) return "0 B";
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let size = value;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  return `${size >= 100 || unit === 0 ? size.toFixed(0) : size.toFixed(1)} ${units[unit]}`;
+}
+
+function formatSpeed(value) {
+  return Number.isFinite(value) && value > 0 ? `${formatBytes(value)}/s` : "—";
+}
+
+function formatEta(value) {
+  if (!Number.isFinite(value) || value < 0) return "—";
+  if (value < 1) return "<1s";
+  if (value < 60) return `${Math.round(value)}s`;
+  if (value < 3600) return `${Math.floor(value / 60)}m ${Math.round(value % 60)}s`;
+  return `${Math.floor(value / 3600)}h ${Math.round((value % 3600) / 60)}m`;
+}
+
+function filenameOf(job) {
+  if (job.progress && job.progress.filename) return job.progress.filename;
+  if (job.result && job.result.path) {
+    const parts = String(job.result.path).split(/[\\/]/);
+    return parts[parts.length - 1] || job.result.path;
+  }
+  try {
+    const url = new URL(job.url);
+    const name = decodeURIComponent(url.pathname.split("/").filter(Boolean).pop() || "");
+    return name || url.hostname;
+  } catch {
+    return job.url;
+  }
+}
+
+function progressPercent(job) {
+  if (job.status === "completed") return 100;
+  if (job.progress && Number.isFinite(job.progress.percent)) {
+    return Math.max(0, Math.min(100, job.progress.percent));
+  }
+  if (job.result && job.result.size > 0 && job.progress && job.progress.total) {
+    return Math.min(100, (job.progress.downloaded / job.progress.total) * 100);
+  }
+  return 0;
+}
+
+function setStats() {
+  const counts = { total: jobs.size, running: 0, completed: 0, failed: 0 };
+  for (const job of jobs.values()) {
+    if (["running", "queued", "cancelling"].includes(job.status)) counts.running += 1;
+    if (job.status === "completed") counts.completed += 1;
+    if (job.status === "failed") counts.failed += 1;
+  }
+  dom.stats.total.textContent = String(counts.total);
+  dom.stats.running.textContent = String(counts.running);
+  dom.stats.completed.textContent = String(counts.completed);
+  dom.stats.failed.textContent = String(counts.failed);
+}
+
+function renderJob(job) {
+  const card = el("article", `job ${job.status}`);
+  card.dataset.id = job.id;
+
+  const top = el("div", "job-top");
+  const identity = el("div", "job-identity");
+  identity.style.minWidth = "0";
+  identity.appendChild(el("div", "job-name", filenameOf(job)));
+  identity.appendChild(el("div", "job-url", job.url));
+  top.appendChild(identity);
+  top.appendChild(el("span", `status ${job.status}`, STATUS_LABELS[job.status] || job.status));
+  card.appendChild(top);
+
+  const percent = progressPercent(job);
+  const track = el("div", "progress-track");
+  const fill = el("div", "progress-fill");
+  fill.style.width = `${percent.toFixed(1)}%`;
+  track.appendChild(fill);
+  card.appendChild(track);
+
+  const meta = el("div", "job-meta");
+  const progress = job.progress || {};
+  const strong = el("span", "strong", `${percent.toFixed(1)}%`);
+  meta.appendChild(strong);
+  meta.appendChild(el("span", "", `${formatBytes(progress.downloaded || 0)} / ${progress.total ? formatBytes(progress.total) : "—"}`));
+  meta.appendChild(el("span", "", formatSpeed(progress.speed)));
+  meta.appendChild(el("span", "", `剩余 ${formatEta(progress.eta)}`));
+  const threadCount = job.threads && job.threads.threads ? job.threads.threads.length : (progress.threads || job.result?.threads || 0);
+  if (threadCount) meta.appendChild(el("span", "", `${threadCount} 线程`));
+  if (job.result && job.result.retries) meta.appendChild(el("span", "", `重试 ${job.result.retries}`));
+  card.appendChild(meta);
+
+  const threadList = job.threads && Array.isArray(job.threads.threads) ? job.threads.threads : [];
+  if (threadList.length > 1) {
+    const strip = el("div", "thread-strip");
+    strip.title = "各线程进度";
+    for (const thread of threadList) {
+      const chip = el("span", `thread-chip${thread.status === "running" ? " active" : ""}`);
+      const bar = document.createElement("i");
+      const value = Number.isFinite(thread.percent) ? thread.percent : 0;
+      bar.style.width = `${Math.max(0, Math.min(100, value))}%`;
+      chip.appendChild(bar);
+      strip.appendChild(chip);
+    }
+    card.appendChild(strip);
+  }
+
+  if (job.error) {
+    card.appendChild(el("div", "job-error", job.error));
+  }
+
+  const footer = el("div", "job-footer");
+  const destination = job.result && job.result.path ? job.result.path : (job.dest || "默认下载目录");
+  footer.appendChild(el("span", "job-dest", destination));
+  const actions = el("div", "actions");
+  if (["queued", "running", "cancelling"].includes(job.status)) {
+    const cancel = el("button", "action danger", job.status === "cancelling" ? "取消中…" : "取消");
+    cancel.type = "button";
+    cancel.dataset.action = "cancel";
+    cancel.dataset.id = job.id;
+    cancel.disabled = job.status === "cancelling";
+    actions.appendChild(cancel);
+  } else {
+    const retry = el("button", "action", "重试");
+    retry.type = "button";
+    retry.dataset.action = "retry";
+    retry.dataset.id = job.id;
+    actions.appendChild(retry);
+    const remove = el("button", "action danger", "移除");
+    remove.type = "button";
+    remove.dataset.action = "remove";
+    remove.dataset.id = job.id;
+    actions.appendChild(remove);
+  }
+  footer.appendChild(actions);
+  card.appendChild(footer);
+  return card;
+}
+
+function render() {
+  renderQueued = false;
+  const fragment = document.createDocumentFragment();
+  const ordered = [...jobs.values()].sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
+  for (const job of ordered) fragment.appendChild(renderJob(job));
+  dom.jobs.replaceChildren();
+  if (!ordered.length) {
+    dom.jobs.appendChild(dom.empty);
+  } else {
+    dom.jobs.appendChild(fragment);
+  }
+  setStats();
+}
+
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(render);
+}
+
+function applySnapshot(payload) {
+  jobs.clear();
+  for (const job of payload.jobs || []) jobs.set(job.id, job);
+  scheduleRender();
+}
+
+function applyJob(job) {
+  if (!job || !job.id) return;
+  jobs.set(job.id, job);
+  scheduleRender();
+}
+
+function showToast(message, isError = false) {
+  clearTimeout(toastTimer);
+  dom.toast.textContent = message;
+  dom.toast.classList.toggle("error", isError);
+  dom.toast.classList.add("show");
+  toastTimer = setTimeout(() => dom.toast.classList.remove("show"), 3600);
+}
+
+async function requestJSON(url, options = {}) {
+  const response = await fetch(url, {
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    ...options,
+  });
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    const detail = payload && payload.detail ? payload.detail : `HTTP ${response.status}`;
+    throw new Error(detail);
+  }
+  return payload;
+}
+
+async function loadHealth() {
+  try {
+    const health = await requestJSON("/api/health");
+    dom.backendPill.classList.toggle("native", Boolean(health.native));
+    dom.backendPill.classList.toggle("fallback", !health.native);
+    dom.backendLabel.textContent = health.native
+      ? `C++ 后端 · segpull ${health.segpull_version}`
+      : `Python 回退 · segpull ${health.segpull_version}`;
+  } catch {
+    dom.backendLabel.textContent = "服务不可用";
+  }
+}
+
+async function loadJobs() {
+  try {
+    const payload = await requestJSON("/api/jobs");
+    applySnapshot(payload);
+  } catch {
+    showToast("无法读取任务列表", true);
+  }
+}
+
+function connectEvents() {
+  const source = new EventSource("/api/events");
+  source.addEventListener("snapshot", (event) => {
+    applySnapshot(JSON.parse(event.data));
+  });
+  const updateTypes = ["job.created", "job.updated", "job.progress", "job.threads"];
+  for (const type of updateTypes) {
+    source.addEventListener(type, (event) => {
+      const payload = JSON.parse(event.data);
+      applyJob(payload.job);
+    });
+  }
+  source.addEventListener("job.removed", (event) => {
+    const payload = JSON.parse(event.data);
+    jobs.delete(payload.id);
+    scheduleRender();
+  });
+  source.addEventListener("open", () => {
+    loadHealth();
+  });
+  source.addEventListener("error", () => {
+    dom.backendLabel.textContent = "实时连接断开，正在重连…";
+  });
+}
+
+async function submitForm(event) {
+  event.preventDefault();
+  const urls = dom.urls.value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (!urls.length) {
+    showToast("至少粘贴一个下载链接", true);
+    return;
+  }
+
+  const base = {};
+  if (dom.dest.value.trim()) base.dest = dom.dest.value.trim();
+  if (dom.threads.value) base.threads = Number(dom.threads.value);
+  if (dom.threadMode.value) base.thread_mode = dom.threadMode.value;
+  if (dom.rateLimit.value.trim()) base.rate_limit = dom.rateLimit.value.trim();
+  if (dom.chunkSize.value.trim()) base.chunk_size = dom.chunkSize.value.trim();
+  if (dom.maxRetries.value) base.max_retries = Number(dom.maxRetries.value);
+  if (dom.timeoutMs.value) base.timeout_ms = Number(dom.timeoutMs.value);
+  if (dom.expectedHash.value.trim()) base.expected_hash = dom.expectedHash.value.trim();
+  if (dom.overwrite.checked) base.overwrite = true;
+
+  dom.submit.disabled = true;
+  dom.submit.classList.add("loading");
+  let ok = 0;
+  const failures = [];
+  for (const url of urls) {
+    try {
+      const payload = await requestJSON("/api/jobs", {
+        method: "POST",
+        body: JSON.stringify({ ...base, url }),
+      });
+      applyJob(payload.job);
+      ok += 1;
+    } catch (error) {
+      failures.push(`${url}: ${error.message}`);
+    }
+  }
+  dom.submit.disabled = false;
+  dom.submit.classList.remove("loading");
+  if (ok) {
+    dom.urls.value = "";
+    showToast(`已加入 ${ok} 个任务${failures.length ? `，${failures.length} 个失败` : ""}`, failures.length > 0);
+  } else {
+    showToast(failures[0] || "任务创建失败", true);
+  }
+}
+
+async function handleAction(event) {
+  const button = event.target.closest(".action");
+  if (!button) return;
+  const { id, action } = button.dataset;
+  if (!id || !action) return;
+  button.disabled = true;
+  try {
+    if (action === "cancel") {
+      await requestJSON(`/api/jobs/${id}/cancel`, { method: "POST" });
+      showToast("已请求取消");
+    } else if (action === "retry") {
+      const payload = await requestJSON(`/api/jobs/${id}/retry`, { method: "POST" });
+      applyJob(payload.job);
+      showToast("已重新加入队列");
+    } else if (action === "remove") {
+      await requestJSON(`/api/jobs/${id}`, { method: "DELETE" });
+      jobs.delete(id);
+      scheduleRender();
+    }
+  } catch (error) {
+    showToast(error.message, true);
+    button.disabled = false;
+  }
+}
+
+dom.form.addEventListener("submit", submitForm);
+dom.clear.addEventListener("click", () => {
+  dom.urls.value = "";
+  dom.urls.focus();
+});
+dom.jobs.addEventListener("click", handleAction);
+
+loadHealth();
+loadJobs();
+connectEvents();
