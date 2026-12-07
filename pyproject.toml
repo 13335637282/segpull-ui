@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "segpull-ui"
-version = "0.1.0"
+version = "0.2.0"
 description = "Web and Qt user interfaces for the segpull downloader."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Internet :: WWW/HTTP",
     "Topic :: Software Development :: User Interfaces",
 ]
-dependencies = ["segpull>=0.2,<1"]
+dependencies = ["segpull>=0.2.3,<1"]
 
 [project.optional-dependencies]
 web = ["fastapi>=0.110", "uvicorn[standard]>=0.27"]

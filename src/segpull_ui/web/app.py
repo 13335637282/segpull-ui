@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 import segpull
 
+from .. import __version__
 from ..service import DownloadService, Job
 from ..store import JobStore
 
@@ -81,7 +82,7 @@ def create_app(service: DownloadService | None = None) -> FastAPI:
     Args:
         service (DownloadService | None, optional): 下载服务实例。English: download service instance. 默认：``None``；default: ``None``.
     """
-    app = FastAPI(title="segpull UI", version="0.1.0")
+    app = FastAPI(title="segpull UI", version=__version__)
     app.state.service = service or DownloadService()
 
     @app.middleware("http")
@@ -132,7 +133,7 @@ def create_app(service: DownloadService | None = None) -> FastAPI:
         """Expose versions and the active downloader backend."""
         return {
             "status": "ok",
-            "ui_version": "0.1.0",
+            "ui_version": __version__,
             "segpull_version": segpull.__version__,
             "backend": segpull.backend_name,
             "native": bool(segpull.HAS_NATIVE),

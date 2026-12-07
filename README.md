@@ -2,7 +2,7 @@
 
 [`segpull`](https://pypi.org/project/segpull/) 的 Web 与 Qt 图形界面。下载、探测、分片、断点续传、限速、校验全部复用 `segpull` 核心；本仓库只负责任务队列、进度呈现和交互。
 
-> 状态：`0.1.0`，已发布到 [PyPI](https://pypi.org/project/segpull-ui/)。Web MVP 与 Qt MVP 已可用。原生 C++ 后端由 `segpull` 提供；不可用时自动回退到纯 Python。
+> 状态：`0.2.0`，已发布到 [PyPI](https://pypi.org/project/segpull-ui/)。Web 与 Qt 界面可用，支持队列持久化、批量限速、低速检测、代理/请求头、任务详情与插件扩展。原生 C++ 后端由 `segpull` 提供；不可用时自动回退到纯 Python。
 
 ## 功能
 
@@ -199,19 +199,24 @@ Web 测试使用 `fastapi.testclient` 和 `FakeDownloader`，不会访问公网�
 
 ## 限制
 
-- Web 端目前是单进程内存队列；重启后任务列表不保留（文件本身可断点续传）。
+- Web 端是单进程队列；默认使用持久化存储，重启后未完成任务会恢复为排队状态（文件本身也可断点续传）。
 - 不支持通过 Web API 传入自定义 `thread_rule` 可调用对象；固定/动态模式可用，复杂规则请直接用 Python API。
 - 两个 URL 解析成同一文件名时会互相覆盖；请给它们指定不同的 `dest`。
 - Qt 端未做移动端适配。
 
 ## 发布
 
-`segpull-ui` 0.1.0 已发布到 PyPI；GitHub tag `v0.1.0` 对应同一版本。发布前检查：
+`segpull-ui` 0.2.0 发布到 PyPI；GitHub tag `v0.2.0` 对应同一版本。发布前检查：
 
 1. `pyproject.toml`、`__init__.py` 版本一致。
 2. Web 与 Qt 冒烟通过。
 3. wheel 内包含 `web/static/*`、`py.typed`。
 4. 不提交 token、`dist/`、`build/`、日志。
+
+| 版本 | 渠道 | 说明 |
+| --- | --- | --- |
+| `0.2.0` | PyPI / GitHub Release | 队列持久化、低速/代理/请求头、Web 安全头、搜索与失败重试、Qt 网络配置；当前版本 |
+| `0.1.0` | PyPI / GitHub Release | 首个 Web + Qt MVP |
 
 ## License
 
