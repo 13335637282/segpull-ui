@@ -2,7 +2,7 @@
 
 [`segpull`](https://pypi.org/project/segpull/) 的 Web 与 Qt 图形界面。下载、探测、分片、断点续传、限速、校验全部复用 `segpull` 核心；本仓库只负责任务队列、进度呈现和交互。
 
-> 状态：`0.2.0`，已发布到 [PyPI](https://pypi.org/project/segpull-ui/)。Web 与 Qt 界面可用，支持队列持久化、批量限速、低速检测、代理/请求头、任务详情与插件扩展。原生 C++ 后端由 `segpull` 提供；不可用时自动回退到纯 Python。
+> 状态：`0.2.1`，已发布到 [PyPI](https://pypi.org/project/segpull-ui/)。Web 与 Qt 界面可用，支持队列持久化、批量限速、低速检测、代理/请求头、任务详情与插件扩展。原生 C++ 后端由 `segpull` 提供；不可用时自动回退到纯 Python。
 
 ## 功能
 
@@ -20,7 +20,7 @@
 
 ## 安装
 
-要求 Python 3.11+。`segpull` 会作为依赖自动安装。
+要求 Python 3.11–3.14（暂不支持 3.15 alpha；其 `anyio` / `pydantic_core` 生态尚不兼容）。`segpull` 会作为依赖自动安装。
 
 ### 从 PyPI 安装
 
@@ -206,7 +206,7 @@ Web 测试使用 `fastapi.testclient` 和 `FakeDownloader`，不会访问公网�
 
 ## 发布
 
-`segpull-ui` 0.2.0 发布到 PyPI；GitHub tag `v0.2.0` 对应同一版本。
+`segpull-ui` 0.2.1 发布到 PyPI；GitHub tag `v0.2.1` 对应同一版本。
 
 > 0.2.0 的 PyPI 上传在 Trusted Publisher 尚未配置时使用了 token 手动完成。后续用 tag 自动发布前，需要先为仓库 `13335637282/segpull-ui`、工作流 `release.yml` 在 PyPI 添加 Trusted Publisher，否则 release workflow 的 publish job 会报 `invalid-publisher`。
 
@@ -219,7 +219,8 @@ Web 测试使用 `fastapi.testclient` 和 `FakeDownloader`，不会访问公网�
 
 | 版本 | 渠道 | 说明 |
 | --- | --- | --- |
-| `0.2.0` | PyPI / GitHub Release | 队列持久化、低速/代理/请求头、Web 安全头、搜索与失败重试、Qt 网络配置；当前版本 |
+| `0.2.1` | PyPI / GitHub Release | 限制 Python `<3.15`，避免 3.15 alpha 的依赖不兼容；当前版本 |
+| `0.2.0` | PyPI / GitHub Release | 队列持久化、低速/代理/请求头、Web 安全头、搜索与失败重试、Qt 网络配置 |
 | `0.1.0` | PyPI / GitHub Release | 首个 Web + Qt MVP |
 
 ## License
