@@ -10,10 +10,21 @@ const dom = {
   dest: document.getElementById("dest"),
   threads: document.getElementById("threads"),
   threadMode: document.getElementById("thread-mode"),
+  minThreads: document.getElementById("min-threads"),
+  maxThreads: document.getElementById("max-threads"),
   rateLimit: document.getElementById("rate-limit"),
   chunkSize: document.getElementById("chunk-size"),
   maxRetries: document.getElementById("max-retries"),
   timeoutMs: document.getElementById("timeout-ms"),
+  stallTimeoutMs: document.getElementById("stall-timeout-ms"),
+  refreshTimeoutMs: document.getElementById("refresh-timeout-ms"),
+  reassignAt: document.getElementById("reassign-at"),
+  pluginStrategy: document.getElementById("plugin-strategy"),
+  pluginScheduler: document.getElementById("plugin-scheduler"),
+  pluginPanels: document.getElementById("plugin-panels"),
+  detailDialog: document.getElementById("detail-dialog"),
+  detailBody: document.getElementById("detail-body"),
+  detailClose: document.getElementById("detail-close"),
   expectedHash: document.getElementById("expected-hash"),
   verifyTls: document.getElementById("verify-tls"),
   overwrite: document.getElementById("overwrite"),
@@ -141,6 +152,10 @@ function renderJob(job) {
   const threadCount = job.threads && job.threads.threads ? job.threads.threads.length : (progress.threads || job.result?.threads || 0);
   if (threadCount) meta.appendChild(el("span", "", `${threadCount} 线程`));
   if (job.result && job.result.retries) meta.appendChild(el("span", "", `重试 ${job.result.retries}`));
+  const elapsed = job.threads && Number.isFinite(job.threads.elapsed) ? job.threads.elapsed : null;
+  if (elapsed !== null) meta.appendChild(el("span", "", `已用 ${formatEta(elapsed)}`));
+  const redirectCount = job.result && Array.isArray(job.result.redirects) ? job.result.redirects.length : 0;
+  if (redirectCount) meta.appendChild(el("span", "", `重定向 ${redirectCount}`));
   card.appendChild(meta);
 
   const threadList = job.threads && Array.isArray(job.threads.threads) ? job.threads.threads : [];
@@ -166,7 +181,19 @@ function renderJob(job) {
   const destination = job.result && job.result.path ? job.result.path : (job.dest || "默认下载目录");
   footer.appendChild(el("span", "job-dest", destination));
   const actions = el("div", "actions");
+  const detail = el("button", "action", "详情");
+  detail.type = "button";
+  detail.dataset.action = "detail";
+  detail.dataset.id = job.id;
+  actions.appendChild(detail);
   if (["queued", "running", "cancelling"].includes(job.status)) {
+    if (job.status === "running") {
+      const reassign = el("button", "action", "重新分配");
+      reassign.type = "button";
+      reassign.dataset.action = "reassign";
+      reassign.dataset.id = job.id;
+      actions.appendChild(reassign);
+    }
     const cancel = el("button", "action danger", job.status === "cancelling" ? "取消中…" : "取消");
     cancel.type = "button";
     cancel.dataset.action = "cancel";
@@ -310,10 +337,17 @@ async function submitForm(event) {
   if (dom.dest.value.trim()) base.dest = dom.dest.value.trim();
   if (dom.threads.value) base.threads = Number(dom.threads.value);
   if (dom.threadMode.value) base.thread_mode = dom.threadMode.value;
+  if (dom.minThreads.value) base.min_threads = Number(dom.minThreads.value);
+  if (dom.maxThreads.value) base.max_threads = Number(dom.maxThreads.value);
   if (dom.rateLimit.value.trim()) base.rate_limit = dom.rateLimit.value.trim();
   if (dom.chunkSize.value.trim()) base.chunk_size = dom.chunkSize.value.trim();
   if (dom.maxRetries.value) base.max_retries = Number(dom.maxRetries.value);
   if (dom.timeoutMs.value) base.timeout_ms = Number(dom.timeoutMs.value);
+  if (dom.stallTimeoutMs.value) base.stall_timeout_ms = Number(dom.stallTimeoutMs.value);
+  if (dom.refreshTimeoutMs.value) base.refresh_timeout_ms = Number(dom.refreshTimeoutMs.value);
+  if (dom.reassignAt.value) base.reassign_at = Number(dom.reassignAt.value) / 100;
+  if (dom.pluginStrategy.value) base.plugin_strategy = dom.pluginStrategy.value;
+  if (dom.pluginScheduler.value) base.plugin_scheduler = dom.pluginScheduler.value;
   if (dom.expectedHash.value.trim()) base.expected_hash = dom.expectedHash.value.trim();
   base.verify_tls = dom.verifyTls.checked;
   if (dom.overwrite.checked) base.overwrite = true;
@@ -344,6 +378,115 @@ async function submitForm(event) {
   }
 }
 
+function detailRow(label, value) {
+  const row = el("div", "detail-row");
+  row.appendChild(el("span", "detail-label", label));
+  row.appendChild(el("span", "detail-value", value === null || value === undefined ? "—" : String(value)));
+  return row;
+}
+
+function renderDetail(job, detail) {
+  const body = dom.detailBody;
+  body.replaceChildren();
+  body.appendChild(el("h3", "detail-title", filenameOf(job)));
+  const grid = el("div", "detail-grid");
+  grid.appendChild(detailRow("状态", STATUS_LABELS[job.status] || job.status));
+  grid.appendChild(detailRow("原始 URL", job.url));
+  grid.appendChild(detailRow("最终 URL", detail.final_url || (job.result && job.result.final_url) || "—"));
+  grid.appendChild(detailRow("已用时间", formatEta(detail.elapsed)));
+  grid.appendChild(detailRow("累计重试", detail.retries ?? 0));
+  grid.appendChild(detailRow("断点续传字节", formatBytes(detail.resume_bytes || 0)));
+  grid.appendChild(detailRow("重分配次数", detail.reassignments ?? 0));
+  grid.appendChild(detailRow("线程", detail.active_threads ?? (detail.threads ? detail.threads.length : 0)));
+  body.appendChild(grid);
+
+  const redirects = Array.isArray(detail.redirects) ? detail.redirects : [];
+  if (redirects.length) {
+    body.appendChild(el("h4", "detail-subtitle", "重定向链"));
+    const chain = el("ol", "redirect-chain");
+    for (const url of redirects) chain.appendChild(el("li", "", url));
+    body.appendChild(chain);
+  }
+
+  body.appendChild(el("h4", "detail-subtitle", "分片进度"));
+  const table = el("table", "segment-table");
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const name of ["#", "起点", "终点", "进度", "重试", "状态"]) headRow.appendChild(el("th", "", name));
+  head.appendChild(headRow);
+  table.appendChild(head);
+  const tbody = document.createElement("tbody");
+  const segments = Array.isArray(detail.segments) ? detail.segments : [];
+  for (const segment of segments) {
+    const row = document.createElement("tr");
+    row.appendChild(el("td", "", segment.index + 1));
+    row.appendChild(el("td", "", formatBytes(segment.start)));
+    row.appendChild(el("td", "", segment.end === null ? "—" : formatBytes(segment.end + 1)));
+    row.appendChild(el("td", "", `${Number(segment.percent || 0).toFixed(1)}%`));
+    row.appendChild(el("td", "", segment.retries || 0));
+    row.appendChild(el("td", "", segment.status || (segment.completed ? "已完成" : "等待")));
+    tbody.appendChild(row);
+  }
+  if (!segments.length) {
+    const row = document.createElement("tr");
+    const cell = el("td", "muted", "暂无分片数据（可能尚未开始探测）");
+    cell.colSpan = 6;
+    row.appendChild(cell);
+    tbody.appendChild(row);
+  }
+  table.appendChild(tbody);
+  body.appendChild(table);
+}
+
+async function openDetail(jobId) {
+  const job = jobs.get(jobId);
+  if (!job) return;
+  try {
+    const payload = await requestJSON(`/api/jobs/${jobId}/detail`);
+    renderDetail(job, payload.detail || {});
+  } catch {
+    renderDetail(job, job.detail || (job.threads || {}));
+  }
+  dom.detailDialog.showModal();
+}
+
+function renderPluginPanels(panels) {
+  dom.pluginPanels.replaceChildren();
+  for (const panel of panels) {
+    const card = el("article", "plugin-panel");
+    card.appendChild(el("h3", "plugin-title", panel.title || panel.id || "插件面板"));
+    if (panel.description) card.appendChild(el("p", "plugin-description", panel.description));
+    const fields = Array.isArray(panel.fields) ? panel.fields : [];
+    if (fields.length) {
+      const chips = el("div", "plugin-fields");
+      for (const field of fields) chips.appendChild(el("span", "plugin-chip", String(field)));
+      card.appendChild(chips);
+    }
+    dom.pluginPanels.appendChild(card);
+  }
+}
+
+async function loadPlugins() {
+  try {
+    const payload = await requestJSON("/api/plugins");
+    for (const name of payload.strategies || []) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      dom.pluginStrategy.appendChild(option);
+    }
+    for (const name of payload.schedulers || []) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      dom.pluginScheduler.appendChild(option);
+    }
+    renderPluginPanels(payload.panels || []);
+  } catch {
+    // Plugin discovery is optional; the default policy remains usable.
+  }
+}
+
 async function handleAction(event) {
   const button = event.target.closest(".action");
   if (!button) return;
@@ -351,7 +494,12 @@ async function handleAction(event) {
   if (!id || !action) return;
   button.disabled = true;
   try {
-    if (action === "cancel") {
+    if (action === "detail") {
+      await openDetail(id);
+    } else if (action === "reassign") {
+      await requestJSON(`/api/jobs/${id}/reassign`, { method: "POST" });
+      showToast("已请求重新分配剩余任务");
+    } else if (action === "cancel") {
       await requestJSON(`/api/jobs/${id}/cancel`, { method: "POST" });
       showToast("已请求取消");
     } else if (action === "retry") {
@@ -375,7 +523,12 @@ dom.clear.addEventListener("click", () => {
   dom.urls.focus();
 });
 dom.jobs.addEventListener("click", handleAction);
+dom.detailClose.addEventListener("click", () => dom.detailDialog.close());
+dom.detailDialog.addEventListener("click", (event) => {
+  if (event.target === dom.detailDialog) dom.detailDialog.close();
+});
 
 loadHealth();
+loadPlugins();
 loadJobs();
 connectEvents();

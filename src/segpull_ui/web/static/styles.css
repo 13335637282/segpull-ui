@@ -421,6 +421,40 @@ button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 .action:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
 .action.danger:hover { color: var(--danger); border-color: rgba(255, 107, 120, 0.3); }
 
+.detail-dialog {
+  width: min(920px, 94vw);
+  max-height: 86vh;
+  padding: 0;
+  color: var(--text);
+  background: #0d1118;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
+}
+.detail-dialog::backdrop { background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(4px); }
+.detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.detail-head h2 { margin: 0; font-size: 16px; }
+.detail-body { padding: 16px 20px 22px; overflow: auto; max-height: calc(86vh - 64px); }
+.detail-title { margin: 0 0 12px; font-size: 14px; word-break: break-all; }
+.detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+.detail-row { display: flex; gap: 8px; justify-content: space-between; font-size: 11px; border-bottom: 1px dashed rgba(255,255,255,0.06); padding: 5px 0; }
+.detail-label { color: var(--faint); flex: none; }
+.detail-value { color: var(--muted); text-align: right; word-break: break-all; }
+.detail-subtitle { margin: 18px 0 8px; font-size: 12px; color: var(--text); }
+.redirect-chain { margin: 0; padding-left: 20px; color: var(--muted); font-size: 11px; line-height: 1.7; word-break: break-all; }
+.segment-table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+.segment-table th, .segment-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,0.055); }
+.segment-table th { color: var(--faint); font-weight: 600; }
+.segment-table td { color: var(--muted); }
+.segment-table .muted { color: var(--faint); text-align: center; }
+
 .toast {
   position: fixed;
   left: 50%;
@@ -461,3 +495,10 @@ button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
   .actions { width: 100%; }
   .action { flex: 1; }
 }
+
+.plugin-panels { display: grid; gap: 10px; margin-top: 14px; }
+.plugin-panel { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: rgba(255, 255, 255, 0.025); }
+.plugin-title { margin: 0 0 4px; font-size: 14px; }
+.plugin-description { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+.plugin-fields { display: flex; flex-wrap: wrap; gap: 6px; }
+.plugin-chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; color: var(--muted); font-size: 11px; }

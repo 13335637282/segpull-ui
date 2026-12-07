@@ -29,11 +29,18 @@ class JobCreate(BaseModel):
     dest: str | None = None
     threads: int | None = Field(default=None, ge=1, le=64)
     thread_mode: Literal["fixed", "dynamic"] | None = None
+    min_threads: int | None = Field(default=None, ge=1, le=64)
+    max_threads: int | None = Field(default=None, ge=1, le=64)
     chunk_size: str | int | None = None
     rate_limit: str | int | None = None
     expected_hash: str | None = None
     max_retries: int | None = Field(default=None, ge=0, le=20)
     timeout_ms: int | None = Field(default=None, ge=100, le=120_000)
+    stall_timeout_ms: int | None = Field(default=None, ge=0, le=600_000)
+    refresh_timeout_ms: int | None = Field(default=None, ge=0, le=600_000)
+    reassign_at: float | None = Field(default=None, ge=0.0, le=1.0)
+    plugin_strategy: str | None = None
+    plugin_scheduler: str | None = None
     overwrite: bool | None = None
     verify: bool | None = None
     verify_tls: bool | None = None
@@ -75,6 +82,11 @@ def create_app(service: DownloadService | None = None) -> FastAPI:
             "backend_info": segpull.backend_info(),
         }
 
+    @app.get("/api/plugins")
+    async def plugins() -> dict[str, Any]:
+        """Return loaded extension points and panel descriptors."""
+        return app.state.service.plugins.as_dict()
+
     @app.get("/api/jobs")
     async def list_jobs() -> dict[str, Any]:
         """Return all jobs and status counters."""
@@ -100,6 +112,21 @@ def create_app(service: DownloadService | None = None) -> FastAPI:
         if payload is None:
             raise HTTPException(status_code=404, detail="job not found")
         return {"job": payload}
+
+    @app.get("/api/jobs/{job_id}/detail")
+    async def job_detail(job_id: str) -> dict[str, Any]:
+        """Return per-segment detail, redirects and retry counters."""
+        detail = app.state.service.detail(job_id)
+        if detail is None:
+            raise HTTPException(status_code=404, detail="job not found or has no detail yet")
+        return {"detail": detail}
+
+    @app.post("/api/jobs/{job_id}/reassign")
+    async def reassign_job(job_id: str) -> dict[str, Any]:
+        """Manually redistribute a running job's remaining segments."""
+        if not app.state.service.reassign(job_id):
+            raise HTTPException(status_code=409, detail="job is not running")
+        return {"ok": True}
 
     @app.post("/api/jobs/{job_id}/cancel")
     async def cancel_job(job_id: str) -> dict[str, Any]:

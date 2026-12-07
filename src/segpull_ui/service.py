@@ -16,8 +16,10 @@ from segpull import (
     DownloadConfig,
     Downloader,
     DownloadResult,
+    PluginRegistry,
     ProgressInfo,
     ThreadProgressSnapshot,
+    load_plugins,
 )
 
 from .events import EventBus
@@ -61,6 +63,9 @@ class Job:
     started_at: float | None = None
     finished_at: float | None = None
     cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
+    downloader: Downloader | None = field(default=None, repr=False)
+    detail: dict[str, Any] | None = None
+    reassignments: int = 0
     revision: int = 0
 
     @property
@@ -82,6 +87,8 @@ class Job:
                 "hash_type": self.result.hash_type,
                 "threads": self.result.threads,
                 "success": self.result.success,
+                "final_url": self.result.final_url,
+                "redirects": list(self.result.redirects),
             }
         return {
             "id": self.id,
@@ -90,6 +97,8 @@ class Job:
             "status": self.status.value,
             "progress": self.progress.as_dict() if self.progress else None,
             "threads": self.threads.as_dict() if self.threads else None,
+            "detail": self.detail,
+            "reassignments": self.reassignments,
             "result": result,
             "error": self.error,
             "created_at": self.created_at,
@@ -115,6 +124,7 @@ class DownloadService:
         concurrency: int = 3,
         *,
         events: EventBus | None = None,
+        plugins: PluginRegistry | None = None,
     ) -> None:
         """Create a service with an optional base config and batch width."""
         if int(concurrency) < 1:
@@ -122,6 +132,7 @@ class DownloadService:
         self.config = config or DownloadConfig.load()
         self.concurrency = int(concurrency)
         self.events = events or EventBus()
+        self.plugins = plugins or load_plugins()
         self._lock = threading.RLock()
         self._jobs: dict[str, Job] = {}
         self._futures: dict[str, Future[None]] = {}
@@ -151,9 +162,12 @@ class DownloadService:
         if self._closed:
             raise RuntimeError("download service is shut down")
 
+        strategy = str(overrides.pop("plugin_strategy", "") or "")
+        scheduler = str(overrides.pop("plugin_scheduler", "") or "")
         try:
             config = self.config.copy(**overrides)
-        except (TypeError, ValueError) as exc:
+            config = self.plugins.apply_to(config, strategy=strategy, scheduler=scheduler)
+        except (TypeError, ValueError, KeyError) as exc:
             raise ValueError(f"invalid download option: {exc}") from exc
 
         cancel_event = threading.Event()
@@ -214,6 +228,26 @@ class DownloadService:
                 job.revision += 1
         self._publish("job.updated", job)
         return True
+
+    def detail(self, job_id: str) -> dict[str, Any] | None:
+        """Return the active download detail (segments, redirects, retries)."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            downloader = job.downloader if job is not None else None
+            stored = job.detail if job is not None else None
+        if downloader is None:
+            return stored
+        try:
+            return downloader.detail()
+        except Exception:  # noqa: BLE001 - telemetry must not break the request
+            return None
+
+    def reassign(self, job_id: str) -> bool:
+        """Manually ask a running job to redistribute its remaining segments."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            downloader = job.downloader if job is not None else None
+        return bool(downloader is not None and downloader.reassign())
 
     def retry(self, job_id: str) -> Job | None:
         """Create a new job with the same URL, destination and options."""
@@ -288,6 +322,9 @@ class DownloadService:
             return
 
         downloader = Downloader(job.config)
+        with self._lock:
+            if job_id in self._jobs:
+                job.downloader = downloader
         monitor_stop = threading.Event()
 
         def monitor() -> None:
@@ -301,6 +338,8 @@ class DownloadService:
                     if job_id not in self._jobs:
                         return
                     job.threads = snapshot
+                    job.detail = snapshot.as_dict()
+                    job.reassignments = snapshot.reassignments
                     job.revision += 1
                 self._publish("job.threads", job)
 
@@ -336,11 +375,17 @@ class DownloadService:
             monitor_thread.join(timeout=2.0)
             try:
                 final_threads = downloader.thread_progress()
+                final_detail = downloader.detail()
             except Exception:  # noqa: BLE001 - optional final telemetry
                 final_threads = None
+                final_detail = None
             with self._lock:
                 if final_threads is not None:
                     job.threads = final_threads
+                if final_detail is not None:
+                    job.detail = final_detail
+                job.reassignments = final_threads.reassignments if final_threads else job.reassignments
+                job.downloader = None
                 job.finished_at = time.time()
                 job.revision += 1
             self._publish("job.updated", job)

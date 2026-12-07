@@ -7,9 +7,12 @@
 ## 功能
 
 - 多 URL 批量入队，逐文件并发下载
-- 每个任务独立设置线程数、线程模式、分片大小、限速、重试、超时和 SHA-256
+- 每个任务独立设置线程数、固定/动态线程及 min/max 边界、分片大小、限速、重试、超时和 SHA-256
 - 可选择是否校验 HTTPS/SSL 证书；关闭后支持自签名或过期证书（仅建议可信内网）
-- 实时进度：百分比、速度、剩余时间、线程条、重试次数
+- 实时进度：百分比、速度、剩余时间、已用时间、线程条、重试次数、断点续传量
+- 任务详情面板：每个分片的进度/重试/状态、重定向链、最终 URL、重试与重分配次数
+- 运行中可手动重新分配剩余任务；可配置卡顿阈值、刷新超时和自动重分配进度
+- 插件策略/调度器可在表单中选择；插件面板由 `/api/plugins` 提供
 - 取消、重试、移除任务；失败信息直接显示在卡片上
 - Web 端使用 SSE 推送，刷新页面不丢任务状态
 - Qt 端使用 PySide6，支持同样的任务操作和打开保存目录
@@ -87,6 +90,9 @@ python -m pip install -e ".[all]"
 | `GET` | `/api/jobs/{id}` | 单个任务 |
 | `POST` | `/api/jobs/{id}/cancel` | 取消 |
 | `POST` | `/api/jobs/{id}/retry` | 重试 |
+| `POST` | `/api/jobs/{id}/reassign` | 手动重分配剩余任务 |
+| `GET` | `/api/jobs/{id}/detail` | 分片、重定向、续传详情 |
+| `GET` | `/api/plugins` | 插件策略/调度器/面板目录 |
 | `DELETE` | `/api/jobs/{id}` | 移除已结束任务 |
 | `GET` | `/api/events` | SSE 事件流 |
 
@@ -97,12 +103,18 @@ python -m pip install -e ".[all]"
   "url": "https://example.com/big.iso",
   "dest": "D:\\Downloads",
   "threads": 8,
-  "thread_mode": "fixed",
+  "thread_mode": "dynamic",
+  "min_threads": 2,
+  "max_threads": 16,
   "rate_limit": "2M",
   "chunk_size": "4M",
   "expected_hash": "0123...",
   "max_retries": 5,
   "timeout_ms": 3000,
+  "stall_timeout_ms": 15000,
+  "refresh_timeout_ms": 5000,
+  "reassign_at": 0.6,
+  "plugin_strategy": "steady",
   "verify_tls": true
 }
 ```
@@ -110,6 +122,14 @@ python -m pip install -e ".[all]"
 SSE 事件类型：`snapshot`、`job.created`、`job.updated`、`job.progress`、`job.threads`、`job.removed`。
 
 `verify_tls` 默认为 `true`；设为 `false` 后忽略 HTTPS 证书校验，适用于自签名证书或测试环境，不建议在不可信网络使用。
+
+## 详情、重分配与插件
+
+- 列表中的「详情」打开分片表：每片的起点/终点、完成百分比、重试次数、状态；同时显示最终 URL、重定向链、断点续传字节、已用时间和重分配次数。
+- 运行中点击「重新分配」会调用核心的 `Downloader.reassign()`；核心可以在达到 `reassign_at` 进度时自动重分配。
+- `stall_timeout_ms` 控制多久没有新字节视为卡顿，`refresh_timeout_ms` 控制刷新签名链接的探测超时。
+- 插件目录：`~/.segpull/plugins`、`SEGPULL_PLUGINS` 或当前目录 `.segpull/plugins`。插件是普通 `.py` 文件，可注册 `register_strategy`、`register_scheduler`、`register_panel`；Web 表单会自动列出策略和调度器。
+- 插件代码在本地 Python 进程执行，没有沙箱；只加载可信文件。
 
 ## 作为库使用
 

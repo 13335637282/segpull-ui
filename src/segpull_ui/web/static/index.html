@@ -65,6 +65,14 @@
             </select>
           </label>
           <label class="field">
+            <span>最小线程</span>
+            <input id="min-threads" type="number" min="1" max="64" value="2">
+          </label>
+          <label class="field">
+            <span>最大线程</span>
+            <input id="max-threads" type="number" min="1" max="64" value="16">
+          </label>
+          <label class="field">
             <span>限速 <small>/ 每文件</small></span>
             <input id="rate-limit" type="text" placeholder="如 2M，留空不限">
           </label>
@@ -84,6 +92,26 @@
             <label class="field">
               <span>超时 (ms)</span>
               <input id="timeout-ms" type="number" min="100" max="120000" placeholder="3000">
+            </label>
+            <label class="field">
+              <span>卡顿阈值 (ms)</span>
+              <input id="stall-timeout-ms" type="number" min="0" max="600000" placeholder="默认同超时">
+            </label>
+            <label class="field">
+              <span>重分配进度 (%)</span>
+              <input id="reassign-at" type="number" min="0" max="100" step="1" placeholder="0 关闭">
+            </label>
+            <label class="field">
+              <span>刷新超时 (ms)</span>
+              <input id="refresh-timeout-ms" type="number" min="0" max="600000" placeholder="默认同超时">
+            </label>
+            <label class="field">
+              <span>策略插件</span>
+              <select id="plugin-strategy"><option value="">默认</option></select>
+            </label>
+            <label class="field">
+              <span>调度插件</span>
+              <select id="plugin-scheduler"><option value="">默认</option></select>
             </label>
           </div>
           <label class="field">
@@ -131,8 +159,17 @@
           <p>在左侧粘贴一个或多个下载链接，任务会实时出现在这里。</p>
         </div>
       </div>
+      <div class="plugin-panels" id="plugin-panels"></div>
     </section>
   </main>
+
+  <dialog id="detail-dialog" class="detail-dialog">
+    <div class="detail-head">
+      <h2>任务详情</h2>
+      <button class="secondary" id="detail-close" type="button">关闭</button>
+    </div>
+    <div id="detail-body" class="detail-body"></div>
+  </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/static/app.js" defer></script>

@@ -122,6 +122,22 @@ class TestWebAPI(unittest.TestCase):
         self.assertEqual(deleted.status_code, 200)
         self.assertEqual(self.client.get(f"/api/jobs/{created['id']}").status_code, 404)
 
+    def test_detail_plugins_and_reassign_endpoints(self) -> None:
+        """Detail, plugin catalogue and reassign endpoints are reachable."""
+        created = self.client.post(
+            "/api/jobs",
+            json={"url": "https://example.test/file.bin"},
+        ).json()["job"]
+        self._wait_completed(created["id"])
+        detail = self.client.get(f"/api/jobs/{created['id']}/detail")
+        self.assertEqual(detail.status_code, 200)
+        self.assertIn("segments", detail.json()["detail"])
+        plugins = self.client.get("/api/plugins")
+        self.assertEqual(plugins.status_code, 200)
+        self.assertIn("strategies", plugins.json())
+        reassign = self.client.post(f"/api/jobs/{created['id']}/reassign")
+        self.assertEqual(reassign.status_code, 409)
+
     def test_missing_job_returns_404(self) -> None:
         """Unknown job ids are reported consistently."""
         self.assertEqual(self.client.get("/api/jobs/nope").status_code, 404)
@@ -137,7 +153,10 @@ class TestWebAPI(unittest.TestCase):
         self.assertIn("--accent", css.text)
         self.assertIn("EventSource", js.text)
         self.assertIn('id="verify-tls"', self.client.get("/").text)
+        self.assertIn('id="refresh-timeout-ms"', self.client.get("/").text)
+        self.assertIn('id="plugin-panels"', self.client.get("/").text)
         self.assertIn("verify_tls", js.text)
+        self.assertIn("renderPluginPanels", js.text)
 
 
 class TestStaticPaths(unittest.TestCase):

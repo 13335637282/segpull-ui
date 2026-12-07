@@ -90,6 +90,12 @@ class AddDownloadDialog(QDialog):
         self.threads.setValue(8)
         self.mode = QComboBox()
         self.mode.addItems(["fixed", "dynamic"])
+        self.min_threads = QSpinBox()
+        self.min_threads.setRange(1, 64)
+        self.min_threads.setValue(2)
+        self.max_threads = QSpinBox()
+        self.max_threads.setRange(1, 64)
+        self.max_threads.setValue(16)
         self.rate_limit = QLineEdit()
         self.rate_limit.setPlaceholderText("如 2M，留空不限")
         self.chunk_size = QLineEdit()
@@ -105,6 +111,8 @@ class AddDownloadDialog(QDialog):
         form.addRow("保存目录", dest_row)
         form.addRow("线程数", self.threads)
         form.addRow("线程模式", self.mode)
+        form.addRow("最小线程", self.min_threads)
+        form.addRow("最大线程", self.max_threads)
         form.addRow("限速", self.rate_limit)
         form.addRow("分片大小", self.chunk_size)
         form.addRow("期望哈希", self.expected_hash)
@@ -139,6 +147,8 @@ class AddDownloadDialog(QDialog):
         options: dict[str, Any] = {
             "threads": self.threads.value(),
             "thread_mode": self.mode.currentText(),
+            "min_threads": self.min_threads.value(),
+            "max_threads": self.max_threads.value(),
             "verify_tls": self.verify_tls.isChecked(),
         }
         if self.dest.text().strip():
@@ -152,10 +162,51 @@ class AddDownloadDialog(QDialog):
         return {"urls": urls, "options": options}
 
 
+class DetailDialog(QDialog):
+    """Show per-segment progress, redirects and retry counters."""
+
+    def __init__(self, job: dict[str, Any], detail: dict[str, Any], parent: QWidget | None = None) -> None:
+        """Build the read-only detail view."""
+        super().__init__(parent)
+        self.setWindowTitle("任务详情")
+        self.resize(760, 520)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(str((job.get("progress") or {}).get("filename") or job.get("url", ""))))
+        info = QLabel(
+            f"状态: {STATUS_LABELS.get(str(job.get('status')), job.get('status'))}  ·  "
+            f"已用: {float(detail.get('elapsed') or 0):.1f}s  ·  "
+            f"重试: {detail.get('retries', 0)}  ·  "
+            f"续传: {_format_bytes(detail.get('resume_bytes'))}  ·  "
+            f"重分配: {detail.get('reassignments', 0)}"
+        )
+        info.setWordWrap(True)
+        layout.addWidget(info)
+        final_url = str(detail.get("final_url") or "")
+        if final_url:
+            chain = QLabel("最终 URL: " + final_url + "\n重定向: " + " → ".join(detail.get("redirects") or []))
+            chain.setWordWrap(True)
+            layout.addWidget(chain)
+        table = QTableWidget(0, 6)
+        table.setHorizontalHeaderLabels(["#", "起点", "终点", "进度", "重试", "状态"])
+        segments = detail.get("segments") or []
+        table.setRowCount(len(segments))
+        for row, segment in enumerate(segments):
+            table.setItem(row, 0, QTableWidgetItem(str(int(segment.get("index", row)) + 1)))
+            table.setItem(row, 1, QTableWidgetItem(_format_bytes(segment.get("start"))))
+            table.setItem(row, 2, QTableWidgetItem(_format_bytes(int(segment.get("end") or 0) + 1)))
+            table.setItem(row, 3, QTableWidgetItem(f"{float(segment.get('percent') or 0):.1f}%"))
+            table.setItem(row, 4, QTableWidgetItem(str(segment.get("retries", 0))))
+            table.setItem(row, 5, QTableWidgetItem(str(segment.get("status", ""))))
+        layout.addWidget(table, 1)
+        close = QPushButton("关闭")
+        close.clicked.connect(self.accept)
+        layout.addWidget(close)
+
+
 class MainWindow(QMainWindow):
     """Display the queue and expose the common job actions."""
 
-    columns = ["状态", "文件", "进度", "大小", "速度", "剩余", "线程", "保存位置", "错误"]
+    columns = ["状态", "文件", "进度", "大小", "速度", "剩余", "线程", "保存位置", "错误", "已用"]
 
     def __init__(self, service: DownloadService) -> None:
         """Create the window around a shared download service."""
@@ -183,6 +234,10 @@ class MainWindow(QMainWindow):
         self.cancel_action.triggered.connect(self._cancel_selected)
         self.retry_action = toolbar.addAction("重试")
         self.retry_action.triggered.connect(self._retry_selected)
+        self.reassign_action = toolbar.addAction("重新分配")
+        self.reassign_action.triggered.connect(self._reassign_selected)
+        self.detail_action = toolbar.addAction("详情")
+        self.detail_action.triggered.connect(self._show_detail)
         self.remove_action = toolbar.addAction("移除")
         self.remove_action.triggered.connect(self._remove_selected)
         open_action = toolbar.addAction("打开目录")
@@ -253,6 +308,25 @@ class MainWindow(QMainWindow):
             self.service.retry(job_id)
             self.refresh()
 
+    def _reassign_selected(self) -> None:
+        """Manually redistribute the selected running job."""
+        job_id = self._selected_job_id()
+        if job_id and not self.service.reassign(job_id):
+            QMessageBox.information(self, "无法重新分配", "任务未在运行，或当前不支持分片调度。")
+            return
+        self.refresh()
+
+    def _show_detail(self) -> None:
+        """Open the detail dialog for the selected job."""
+        job_id = self._selected_job_id()
+        if not job_id:
+            return
+        job = self.service.job(job_id)
+        if not job:
+            return
+        detail = self.service.detail(job_id) or {}
+        DetailDialog(job, detail, self).exec()
+
     def _remove_selected(self) -> None:
         """Remove the current finished job from the table."""
         job_id = self._selected_job_id()
@@ -321,6 +395,8 @@ class MainWindow(QMainWindow):
                 QTableWidgetItem(str(result.get("path") or job.get("dest") or "默认目录")),
             )
             self.table.setItem(row, 8, QTableWidgetItem(str(job.get("error") or "")))
+            elapsed = float((job.get("threads") or {}).get("elapsed") or 0.0)
+            self.table.setItem(row, 9, QTableWidgetItem(f"{elapsed:.0f}s" if elapsed else "—"))
 
             if selected and job.get("id") == selected:
                 self.table.selectRow(row)

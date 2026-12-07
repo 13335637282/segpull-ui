@@ -38,6 +38,20 @@ class FakeDownloader:
             threads=[],
         )
 
+    def detail(self) -> dict:
+        """Return a stable detail payload for the API tests."""
+        return {
+            "segments": [{"index": 0, "percent": 100.0, "retries": 0, "status": "done"}],
+            "redirects": [],
+            "final_url": "https://example.test/file.bin",
+            "retries": 0,
+            "reassignments": 0,
+        }
+
+    def reassign(self) -> bool:
+        """Pretend a running fake accepted a reassignment request."""
+        return self.started
+
     def download(
         self,
         url: str,
@@ -171,6 +185,28 @@ class TestDownloadService(unittest.TestCase):
             lambda rows: rows[0]["id"] == job.id and rows[0]["status"] == "completed",
         )
         self.assertFalse(FakeDownloader.instances[-1].config.verify_tls)
+
+    def test_detail_and_reassign_surface(self) -> None:
+        """Completed jobs keep detail; a finished job cannot be reassigned."""
+        job = self.service.add_job("https://example.test/file.bin")
+        wait_for(self.service, lambda rows: rows[0]["status"] == "completed")
+        detail = self.service.detail(job.id)
+        self.assertIsNotNone(detail)
+        assert detail is not None
+        self.assertEqual(detail["segments"][0]["status"], "done")
+        self.assertFalse(self.service.reassign(job.id))
+
+    def test_dynamic_thread_bounds_are_passed_through(self) -> None:
+        """UI min/max thread settings reach the core config."""
+        self.service.add_job(
+            "https://example.test/file.bin",
+            thread_mode="dynamic",
+            min_threads=2,
+            max_threads=9,
+        )
+        wait_for(self.service, lambda rows: rows[0]["status"] == "completed")
+        config = FakeDownloader.instances[-1].config
+        self.assertEqual((config.thread_mode, config.min_threads, config.max_threads), ("dynamic", 2, 9))
 
     def test_invalid_url_is_rejected(self) -> None:
         """Only HTTP(S) URLs are accepted."""
