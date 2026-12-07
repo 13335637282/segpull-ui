@@ -126,7 +126,15 @@ class DownloadService:
         events: EventBus | None = None,
         plugins: PluginRegistry | None = None,
     ) -> None:
-        """Create a service with an optional base config and batch width."""
+        """
+        Create a service with an optional base config and batch width.
+
+        Args:
+            config (DownloadConfig | None, optional): 下载配置对象。English: download configuration object. 默认：``None``；default: ``None``.
+            concurrency (int, optional): 同时下载的文件数量。English: number of files downloaded concurrently. 默认：``3``；default: ``3``.
+            events (EventBus | None, optional): 事件总线实例。English: event bus instance. 默认：``None``；default: ``None``.
+            plugins (PluginRegistry | None, optional): 插件注册表；为空时自动加载。English: plugin registry; empty loads automatically. 默认：``None``；default: ``None``.
+        """
         if int(concurrency) < 1:
             raise ValueError("concurrency must be >= 1")
         self.config = config or DownloadConfig.load()
@@ -149,12 +157,18 @@ class DownloadService:
         dest: str | Path | None = None,
         **overrides: Any,
     ) -> Job:
-        """Create, enqueue and return a download job.
+        """
+        Create, enqueue and return a download job.
 
         ``overrides`` are applied to a copy of the service's base config, so a
         caller can set ``threads``, ``thread_mode``, ``chunk_size``,
         ``rate_limit``, ``expected_hash`` or ``verify_tls`` per download without
         mutating the shared config.
+
+        Args:
+            url (str): 下载地址。English: download URL.
+            dest (str | Path | None, optional): 目标文件或目录；为空时使用默认目录。English: destination file or directory; defaults to the configured directory. 默认：``None``；default: ``None``.
+            **overrides (Any, optional): 覆盖 DownloadConfig 字段的额外参数。English: extra DownloadConfig field overrides. 默认：空字典；default: empty mapping.
         """
         url = str(url).strip()
         if not url.startswith(("http://", "https://")):
@@ -193,7 +207,14 @@ class DownloadService:
         dest: str | Path | None = None,
         **overrides: Any,
     ) -> list[Job]:
-        """Add several URLs to the queue and return their jobs in input order."""
+        """
+        Add several URLs to the queue and return their jobs in input order.
+
+        Args:
+            urls (list[str]): 下载地址列表。English: list of download URLs.
+            dest (str | Path | None, optional): 目标文件或目录；为空时使用默认目录。English: destination file or directory; defaults to the configured directory. 默认：``None``；default: ``None``.
+            **overrides (Any, optional): 覆盖 DownloadConfig 字段的额外参数。English: extra DownloadConfig field overrides. 默认：空字典；default: empty mapping.
+        """
         return [self.add_job(url, dest=dest, **overrides) for url in urls]
 
     def snapshot(self) -> list[dict[str, Any]]:
@@ -203,13 +224,23 @@ class DownloadService:
             return [job.to_dict() for job in jobs]
 
     def job(self, job_id: str) -> dict[str, Any] | None:
-        """Return one job snapshot, or ``None`` when it no longer exists."""
+        """
+        Return one job snapshot, or ``None`` when it no longer exists.
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+        """
         with self._lock:
             job = self._jobs.get(job_id)
             return job.to_dict() if job else None
 
     def cancel(self, job_id: str) -> bool:
-        """Request cancellation of a queued or running job."""
+        """
+        Request cancellation of a queued or running job.
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+        """
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None or job.terminal:
@@ -230,7 +261,12 @@ class DownloadService:
         return True
 
     def detail(self, job_id: str) -> dict[str, Any] | None:
-        """Return the active download detail (segments, redirects, retries)."""
+        """
+        Return the active download detail (segments, redirects, retries).
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+        """
         with self._lock:
             job = self._jobs.get(job_id)
             downloader = job.downloader if job is not None else None
@@ -243,14 +279,24 @@ class DownloadService:
             return None
 
     def reassign(self, job_id: str) -> bool:
-        """Manually ask a running job to redistribute its remaining segments."""
+        """
+        Manually ask a running job to redistribute its remaining segments.
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+        """
         with self._lock:
             job = self._jobs.get(job_id)
             downloader = job.downloader if job is not None else None
         return bool(downloader is not None and downloader.reassign())
 
     def retry(self, job_id: str) -> Job | None:
-        """Create a new job with the same URL, destination and options."""
+        """
+        Create a new job with the same URL, destination and options.
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+        """
         with self._lock:
             old = self._jobs.get(job_id)
             if old is None or not old.terminal:
@@ -261,7 +307,12 @@ class DownloadService:
         return self.add_job(url, dest=dest, **options)
 
     def remove(self, job_id: str) -> bool:
-        """Remove a terminal job from the UI state."""
+        """
+        Remove a terminal job from the UI state.
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+        """
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None or not job.terminal:
@@ -281,7 +332,13 @@ class DownloadService:
         return counts
 
     def shutdown(self, *, cancel: bool = True, wait: bool = True) -> None:
-        """Stop accepting jobs, cancel work and join the executor."""
+        """
+        Stop accepting jobs, cancel work and join the executor.
+
+        Args:
+            cancel (bool, optional): 是否取消正在运行的任务。English: whether to cancel running jobs. 默认：``True``；default: ``True``.
+            wait (bool, optional): 是否等待后台任务结束。English: whether to wait for background work. 默认：``True``；default: ``True``.
+        """
         with self._lock:
             if self._closed:
                 return
@@ -293,7 +350,12 @@ class DownloadService:
         self._executor.shutdown(wait=wait, cancel_futures=True)
 
     def _run_job(self, job_id: str) -> None:
-        """Execute one job on the service's file-level executor."""
+        """
+        Execute one job on the service's file-level executor.
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+        """
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None:
@@ -391,7 +453,13 @@ class DownloadService:
             self._publish("job.updated", job)
 
     def _on_progress(self, job_id: str, info: ProgressInfo) -> None:
-        """Store a core progress callback update and notify subscribers."""
+        """
+        Store a core progress callback update and notify subscribers.
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+            info (ProgressInfo): 进度信息对象。English: progress information object.
+        """
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None:
@@ -401,7 +469,13 @@ class DownloadService:
         self._publish("job.progress", job)
 
     def _publish(self, event_type: str, job: Job) -> None:
-        """Publish a job snapshot without holding the service lock."""
+        """
+        Publish a job snapshot without holding the service lock.
+
+        Args:
+            event_type (str): 事件类型。English: event type.
+            job (Job): 下载任务对象。English: download job object.
+        """
         with self._lock:
             payload = job.to_dict()
         self.events.publish({"type": event_type, "job": payload})

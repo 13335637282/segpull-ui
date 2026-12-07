@@ -47,18 +47,34 @@ class JobCreate(BaseModel):
 
 
 def _job_payload(job: Job) -> dict[str, Any]:
-    """Return a job snapshot for API responses."""
+    """
+    Return a job snapshot for API responses.
+
+    Args:
+        job (Job): 下载任务对象。English: download job object.
+    """
     return job.to_dict()
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:
-    """Format one Server-Sent Events frame."""
+    """
+    Format one Server-Sent Events frame.
+
+    Args:
+        event (str): 事件对象。English: event object.
+        data (dict[str, Any]): 配置字段字典。English: mapping of configuration fields.
+    """
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     return f"event: {event}\ndata: {payload}\n\n"
 
 
 def create_app(service: DownloadService | None = None) -> FastAPI:
-    """Build the application, optionally around an existing service."""
+    """
+    Build the application, optionally around an existing service.
+
+    Args:
+        service (DownloadService | None, optional): 下载服务实例。English: download service instance. 默认：``None``；default: ``None``.
+    """
     app = FastAPI(title="segpull UI", version="0.1.0")
     app.state.service = service or DownloadService()
 
@@ -95,7 +111,12 @@ def create_app(service: DownloadService | None = None) -> FastAPI:
 
     @app.post("/api/jobs", status_code=201)
     async def create_job(body: JobCreate) -> dict[str, Any]:
-        """Queue one HTTP(S) download."""
+        """
+        Queue one HTTP(S) download.
+
+        Args:
+            body (JobCreate): 请求体对象。English: request body object.
+        """
         options = body.model_dump(exclude_none=True)
         url = options.pop("url")
         dest = options.pop("dest", None)
@@ -107,7 +128,12 @@ def create_app(service: DownloadService | None = None) -> FastAPI:
 
     @app.get("/api/jobs/{job_id}")
     async def get_job(job_id: str) -> dict[str, Any]:
-        """Return one job."""
+        """
+        Return one job.
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+        """
         payload = app.state.service.job(job_id)
         if payload is None:
             raise HTTPException(status_code=404, detail="job not found")
@@ -115,7 +141,12 @@ def create_app(service: DownloadService | None = None) -> FastAPI:
 
     @app.get("/api/jobs/{job_id}/detail")
     async def job_detail(job_id: str) -> dict[str, Any]:
-        """Return per-segment detail, redirects and retry counters."""
+        """
+        Return per-segment detail, redirects and retry counters.
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+        """
         detail = app.state.service.detail(job_id)
         if detail is None:
             raise HTTPException(status_code=404, detail="job not found or has no detail yet")
@@ -123,21 +154,36 @@ def create_app(service: DownloadService | None = None) -> FastAPI:
 
     @app.post("/api/jobs/{job_id}/reassign")
     async def reassign_job(job_id: str) -> dict[str, Any]:
-        """Manually redistribute a running job's remaining segments."""
+        """
+        Manually redistribute a running job's remaining segments.
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+        """
         if not app.state.service.reassign(job_id):
             raise HTTPException(status_code=409, detail="job is not running")
         return {"ok": True}
 
     @app.post("/api/jobs/{job_id}/cancel")
     async def cancel_job(job_id: str) -> dict[str, Any]:
-        """Request cancellation."""
+        """
+        Request cancellation.
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+        """
         if not app.state.service.cancel(job_id):
             raise HTTPException(status_code=404, detail="job not found or finished")
         return {"ok": True}
 
     @app.post("/api/jobs/{job_id}/retry")
     async def retry_job(job_id: str) -> dict[str, Any]:
-        """Requeue a finished job with the same options."""
+        """
+        Requeue a finished job with the same options.
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+        """
         job = app.state.service.retry(job_id)
         if job is None:
             raise HTTPException(status_code=409, detail="job is missing or still running")
@@ -145,14 +191,24 @@ def create_app(service: DownloadService | None = None) -> FastAPI:
 
     @app.delete("/api/jobs/{job_id}")
     async def remove_job(job_id: str) -> dict[str, Any]:
-        """Remove a finished job from the UI state."""
+        """
+        Remove a finished job from the UI state.
+
+        Args:
+            job_id (str): 任务 ID。English: job identifier.
+        """
         if not app.state.service.remove(job_id):
             raise HTTPException(status_code=409, detail="job is missing or still running")
         return {"ok": True}
 
     @app.get("/api/events")
     async def events(request: Request) -> StreamingResponse:
-        """Stream job updates as Server-Sent Events."""
+        """
+        Stream job updates as Server-Sent Events.
+
+        Args:
+            request (Request): HTTP 请求对象。English: HTTP request object.
+        """
         current = app.state.service
         subscriber = current.events.subscribe()
 

@@ -54,7 +54,12 @@ STATUS_COLORS = {
 
 
 def _format_bytes(value: float | int | None) -> str:
-    """Format a byte count for the table."""
+    """
+    Format a byte count for the table.
+
+    Args:
+        value (float | int | None): 待解析或格式化的值。English: value to parse or format.
+    """
     if not value or value <= 0:
         return "0 B"
     units = ["B", "KiB", "MiB", "GiB", "TiB"]
@@ -70,7 +75,12 @@ class AddDownloadDialog(QDialog):
     """Collect one or more URLs and per-download options."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        """Build the dialog."""
+        """
+        Build the dialog.
+
+        Args:
+            parent (QWidget | None, optional): 父级 Qt 窗口。English: parent Qt widget. 默认：``None``；default: ``None``.
+        """
         super().__init__(parent)
         self.setWindowTitle("新建下载")
         self.resize(560, 430)
@@ -166,7 +176,14 @@ class DetailDialog(QDialog):
     """Show per-segment progress, redirects and retry counters."""
 
     def __init__(self, job: dict[str, Any], detail: dict[str, Any], parent: QWidget | None = None) -> None:
-        """Build the read-only detail view."""
+        """
+        Build the read-only detail view.
+
+        Args:
+            job (dict[str, Any]): 下载任务对象。English: download job object.
+            detail (dict[str, Any]): 任务详情字典。English: job detail mapping.
+            parent (QWidget | None, optional): 父级 Qt 窗口。English: parent Qt widget. 默认：``None``；default: ``None``.
+        """
         super().__init__(parent)
         self.setWindowTitle("任务详情")
         self.resize(760, 520)
@@ -209,7 +226,12 @@ class MainWindow(QMainWindow):
     columns = ["状态", "文件", "进度", "大小", "速度", "剩余", "线程", "保存位置", "错误", "已用"]
 
     def __init__(self, service: DownloadService) -> None:
-        """Create the window around a shared download service."""
+        """
+        Create the window around a shared download service.
+
+        Args:
+            service (DownloadService): 下载服务实例。English: download service instance.
+        """
         super().__init__()
         self.service = service
         self.setWindowTitle("segpull UI")
@@ -409,14 +431,24 @@ class MainWindow(QMainWindow):
         )
 
     def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt API
-        """Stop timers and cancel work before closing."""
+        """
+        Stop timers and cancel work before closing.
+
+        Args:
+            event (Any): 事件对象。English: event object.
+        """
         self.timer.stop()
         self.service.shutdown(cancel=True, wait=False)
         super().closeEvent(event)
 
 
 def run(service: DownloadService | None = None) -> int:
-    """Create the Qt application and show the main window."""
+    """
+    Create the Qt application and show the main window.
+
+    Args:
+        service (DownloadService | None, optional): 下载服务实例。English: download service instance. 默认：``None``；default: ``None``.
+    """
     app = QApplication.instance() or QApplication(sys.argv)
     window = MainWindow(service or DownloadService())
     window.show()

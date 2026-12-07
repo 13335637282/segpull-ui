@@ -18,7 +18,12 @@ class EventBus:
     """
 
     def __init__(self, max_queue: int = 256) -> None:
-        """Create an empty bus with bounded per-subscriber queues."""
+        """
+        Create an empty bus with bounded per-subscriber queues.
+
+        Args:
+            max_queue (int, optional): 订阅队列的最大长度。English: maximum subscriber queue length. 默认：``256``；default: ``256``.
+        """
         self._lock = threading.Lock()
         self._subscribers: dict[int, queue.Queue[Event]] = {}
         self._max_queue = max(1, int(max_queue))
@@ -31,12 +36,22 @@ class EventBus:
         return subscriber
 
     def unsubscribe(self, subscriber: queue.Queue[Event]) -> None:
-        """Remove a subscriber; safe to call more than once."""
+        """
+        Remove a subscriber; safe to call more than once.
+
+        Args:
+            subscriber (queue.Queue[Event]): 订阅者队列。English: subscriber queue.
+        """
         with self._lock:
             self._subscribers.pop(id(subscriber), None)
 
     def publish(self, event: Event) -> None:
-        """Deliver one event to every current subscriber without blocking."""
+        """
+        Deliver one event to every current subscriber without blocking.
+
+        Args:
+            event (Event): 事件对象。English: event object.
+        """
         with self._lock:
             subscribers = list(self._subscribers.values())
         for subscriber in subscribers:
