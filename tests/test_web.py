@@ -91,6 +91,27 @@ class TestWebAPI(unittest.TestCase):
         one = self.client.get(f"/api/jobs/{job_id}")
         self.assertEqual(one.json()["job"]["id"], job_id)
 
+    def test_low_speed_and_headers_reach_config(self) -> None:
+        """Low-speed and request-header overrides reach the core config."""
+        response = self.client.post(
+            "/api/jobs",
+            json={
+                "url": "https://example.test/network.bin",
+                "low_speed_limit": "50K",
+                "low_speed_time": 4,
+                "proxy": "http://127.0.0.1:9",
+                "headers": {"X-Test": "yes"},
+            },
+        )
+        self.assertEqual(response.status_code, 201)
+        job_id = response.json()["job"]["id"]
+        self._wait_completed(job_id)
+        config = FakeDownloader.instances[-1].config
+        self.assertEqual(config.low_speed_limit, 50 * 1024)
+        self.assertEqual(config.low_speed_time, 4.0)
+        self.assertEqual(config.proxy, "http://127.0.0.1:9")
+        self.assertEqual(config.headers["X-Test"], "yes")
+
     def test_create_with_tls_verification_disabled(self) -> None:
         """The API accepts verify_tls=false for self-signed endpoints."""
         response = self.client.post(

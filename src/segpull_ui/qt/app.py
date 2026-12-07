@@ -8,6 +8,7 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from ..service import DownloadService
+from ..store import JobStore
 from .main_window import MainWindow
 
 
@@ -20,7 +21,7 @@ def main() -> None:
     app = QApplication(sys.argv)
     app.setApplicationName("segpull")
     app.setOrganizationName("segpull")
-    service = DownloadService(concurrency=max(1, args.concurrency))
+    service = DownloadService(concurrency=max(1, args.concurrency), store=JobStore())
     window = MainWindow(service)
     window.show()
     raise SystemExit(app.exec())

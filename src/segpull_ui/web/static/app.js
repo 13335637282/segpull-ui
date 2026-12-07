@@ -20,6 +20,10 @@ const dom = {
   stallTimeoutMs: document.getElementById("stall-timeout-ms"),
   refreshTimeoutMs: document.getElementById("refresh-timeout-ms"),
   reassignAt: document.getElementById("reassign-at"),
+  lowSpeedLimit: document.getElementById("low-speed-limit"),
+  lowSpeedTime: document.getElementById("low-speed-time"),
+  proxy: document.getElementById("proxy"),
+  headers: document.getElementById("headers"),
   pluginStrategy: document.getElementById("plugin-strategy"),
   pluginScheduler: document.getElementById("plugin-scheduler"),
   pluginPanels: document.getElementById("plugin-panels"),
@@ -323,6 +327,18 @@ function connectEvents() {
   });
 }
 
+function parseHeaders(text) {
+  const headers = {};
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const colon = trimmed.indexOf(":");
+    if (colon <= 0) throw new Error(`请求头格式错误：${trimmed}`);
+    headers[trimmed.slice(0, colon).trim()] = trimmed.slice(colon + 1).trim();
+  }
+  return headers;
+}
+
 async function submitForm(event) {
   event.preventDefault();
   const urls = dom.urls.value
@@ -348,6 +364,16 @@ async function submitForm(event) {
   if (dom.stallTimeoutMs.value) base.stall_timeout_ms = Number(dom.stallTimeoutMs.value);
   if (dom.refreshTimeoutMs.value) base.refresh_timeout_ms = Number(dom.refreshTimeoutMs.value);
   if (dom.reassignAt.value) base.reassign_at = Number(dom.reassignAt.value) / 100;
+  if (dom.lowSpeedLimit.value.trim()) base.low_speed_limit = dom.lowSpeedLimit.value.trim();
+  if (dom.lowSpeedTime.value) base.low_speed_time = Number(dom.lowSpeedTime.value);
+  if (dom.proxy.value.trim()) base.proxy = dom.proxy.value.trim();
+  try {
+    const headers = parseHeaders(dom.headers.value);
+    if (Object.keys(headers).length) base.headers = headers;
+  } catch (error) {
+    showToast(error.message, true);
+    return;
+  }
   if (dom.pluginStrategy.value) base.plugin_strategy = dom.pluginStrategy.value;
   if (dom.pluginScheduler.value) base.plugin_scheduler = dom.pluginScheduler.value;
   if (dom.expectedHash.value.trim()) base.expected_hash = dom.expectedHash.value.trim();

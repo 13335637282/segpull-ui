@@ -23,6 +23,7 @@ from segpull import (
 )
 
 from .events import EventBus
+from .store import JobStore
 
 
 class JobStatus(str, Enum):
@@ -125,6 +126,7 @@ class DownloadService:
         *,
         events: EventBus | None = None,
         plugins: PluginRegistry | None = None,
+        store: JobStore | None = None,
     ) -> None:
         """
         Create a service with an optional base config and batch width.
@@ -133,6 +135,7 @@ class DownloadService:
             config (DownloadConfig | None, optional): 下载配置对象。English: download configuration object. 默认：``None``；default: ``None``.
             concurrency (int, optional): 同时下载的文件数量。English: number of files downloaded concurrently. 默认：``3``；default: ``3``.
             events (EventBus | None, optional): 事件总线实例。English: event bus instance. 默认：``None``；default: ``None``.
+            store (JobStore | None, optional): 任务状态存储；为空时仅保存在内存。English: optional persistent job store; defaults to in-memory only. 默认：``None``；default: ``None``.
             plugins (PluginRegistry | None, optional): 插件注册表；为空时自动加载。English: plugin registry; empty loads automatically. 默认：``None``；default: ``None``.
         """
         if int(concurrency) < 1:
@@ -149,6 +152,115 @@ class DownloadService:
             thread_name_prefix="segpull-ui",
         )
         self._closed = False
+        self.store = store
+        self._last_persist = 0.0
+        if self.store is not None:
+            self._restore_jobs()
+
+    def _restore_jobs(self) -> None:
+        """Load persisted jobs and requeue work interrupted by a restart."""
+        if self.store is None:
+            return
+        for record in self.store.load():
+            try:
+                options = dict(record.get("options") or {})
+                config = self.config.copy(**options)
+                status = JobStatus(str(record.get("status", "queued")))
+                if not status.terminal:
+                    status = JobStatus.QUEUED
+                dest_text = record.get("dest")
+                job = Job(
+                    id=str(record["id"]),
+                    url=str(record["url"]),
+                    dest=Path(dest_text).expanduser() if dest_text else None,
+                    config=config,
+                    options=options,
+                    status=status,
+                    error=record.get("error"),
+                    created_at=float(record.get("created_at") or time.time()),
+                    started_at=record.get("started_at"),
+                    finished_at=record.get("finished_at"),
+                )
+                saved_result = record.get("result")
+                if isinstance(saved_result, dict):
+                    job.result = DownloadResult(
+                        url=job.url,
+                        path=Path(saved_result["path"]) if saved_result.get("path") else None,
+                        size=int(saved_result.get("size") or 0),
+                        elapsed=float(saved_result.get("elapsed") or 0.0),
+                        retries=int(saved_result.get("retries") or 0),
+                        skipped=bool(saved_result.get("skipped")),
+                        checksum=saved_result.get("checksum"),
+                        hash_type=saved_result.get("hash_type"),
+                        threads=int(saved_result.get("threads") or 1),
+                        final_url=str(saved_result.get("final_url") or ""),
+                        redirects=tuple(saved_result.get("redirects") or ()),
+                    )
+                self._jobs[job.id] = job
+                if not status.terminal:
+                    self._futures[job.id] = self._executor.submit(self._run_job, job.id)
+            except (TypeError, ValueError, KeyError, OSError):
+                continue
+
+    def _job_record(self, job: Job) -> dict[str, Any]:
+        """
+        Build a JSON-friendly record without live locks or downloader objects.
+
+        Args:
+            job (Job): 要序列化的任务对象。English: job object to serialise.
+        """
+        result: dict[str, Any] | None = None
+        if job.result is not None:
+            result = {
+                "path": str(job.result.path) if job.result.path else None,
+                "size": job.result.size,
+                "elapsed": job.result.elapsed,
+                "retries": job.result.retries,
+                "skipped": job.result.skipped,
+                "checksum": job.result.checksum,
+                "hash_type": job.result.hash_type,
+                "threads": job.result.threads,
+                "success": job.result.success,
+                "final_url": job.result.final_url,
+                "redirects": list(job.result.redirects),
+            }
+        options = {
+            key: value
+            for key, value in job.options.items()
+            if isinstance(value, (str, int, float, bool, type(None), list, dict))
+        }
+        return {
+            "id": job.id,
+            "url": job.url,
+            "dest": str(job.dest) if job.dest else None,
+            "options": options,
+            "status": job.status.value,
+            "error": job.error,
+            "created_at": job.created_at,
+            "started_at": job.started_at,
+            "finished_at": job.finished_at,
+            "result": result,
+        }
+
+    def _persist(self, *, force: bool = False) -> None:
+        """
+        Write the queue to disk, throttled during high-frequency progress updates.
+
+        Args:
+            force (bool, optional): 是否跳过两秒节流立即写入。English: bypass the two-second throttle. 默认：``False``；default: ``False``.
+        """
+        if self.store is None:
+            return
+        now = time.time()
+        if not force and now - self._last_persist < 2.0:
+            return
+        with self._lock:
+            records = [self._job_record(job) for job in self._jobs.values()]
+            self._last_persist = now
+        try:
+            self.store.save(records)
+        except OSError:
+            pass
 
     def add_job(
         self,
@@ -198,6 +310,7 @@ class DownloadService:
             self._jobs[job.id] = job
             self._futures[job.id] = self._executor.submit(self._run_job, job.id)
         self._publish("job.created", job)
+        self._persist(force=True)
         return job
 
     def add_jobs(
@@ -258,6 +371,7 @@ class DownloadService:
                 job.status = JobStatus.CANCELLING
                 job.revision += 1
         self._publish("job.updated", job)
+        self._persist(force=True)
         return True
 
     def detail(self, job_id: str) -> dict[str, Any] | None:
@@ -320,6 +434,7 @@ class DownloadService:
             self._jobs.pop(job_id, None)
             self._futures.pop(job_id, None)
         self.events.publish({"type": "job.removed", "id": job_id})
+        self._persist(force=True)
         return True
 
     def stats(self) -> dict[str, int]:
@@ -348,6 +463,7 @@ class DownloadService:
             for job in jobs:
                 job.cancel_event.set()
         self._executor.shutdown(wait=wait, cancel_futures=True)
+        self._persist(force=True)
 
     def _run_job(self, job_id: str) -> None:
         """
@@ -451,6 +567,7 @@ class DownloadService:
                 job.finished_at = time.time()
                 job.revision += 1
             self._publish("job.updated", job)
+            self._persist(force=True)
 
     def _on_progress(self, job_id: str, info: ProgressInfo) -> None:
         """
@@ -467,6 +584,7 @@ class DownloadService:
             job.progress = info
             job.revision += 1
         self._publish("job.progress", job)
+        self._persist()
 
     def _publish(self, event_type: str, job: Job) -> None:
         """

@@ -73,7 +73,7 @@
             <input id="max-threads" type="number" min="1" max="64" value="16">
           </label>
           <label class="field">
-            <span>限速 <small>/ 每文件</small></span>
+            <span>限速 <small>批量总带宽</small></span>
             <input id="rate-limit" type="text" placeholder="如 2M，留空不限">
           </label>
           <label class="field">
@@ -108,6 +108,22 @@
             <label class="field">
               <span>刷新超时 (ms)</span>
               <input id="refresh-timeout-ms" type="number" min="0" max="600000" placeholder="默认同超时">
+            </label>
+            <label class="field">
+              <span>低速阈值 <small>字节/秒，0 关闭</small></span>
+              <input id="low-speed-limit" type="text" placeholder="如 10K">
+            </label>
+            <label class="field">
+              <span>低速持续时间 (秒)</span>
+              <input id="low-speed-time" type="number" min="1" max="3600" step="1" placeholder="10">
+            </label>
+            <label class="field">
+              <span>代理</span>
+              <input id="proxy" type="text" placeholder="http://127.0.0.1:7890">
+            </label>
+            <label class="field">
+              <span>请求头 <small>每行 Name: value</small></span>
+              <textarea id="headers" rows="2" placeholder="Authorization: Bearer ...&#10;Referer: https://example.com"></textarea>
             </label>
             <label class="field">
               <span>策略插件</span>

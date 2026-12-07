@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 import segpull
 
 from ..service import DownloadService, Job
+from ..store import JobStore
 
 STATIC_DIR = Path(__file__).with_name("static")
 SSE_HEARTBEAT_SECONDS = 15.0
@@ -39,6 +40,10 @@ class JobCreate(BaseModel):
     timeout_ms: int | None = Field(default=None, ge=100, le=120_000)
     stall_timeout_ms: int | None = Field(default=None, ge=0, le=600_000)
     refresh_timeout_ms: int | None = Field(default=None, ge=0, le=600_000)
+    low_speed_limit: str | int | None = None
+    low_speed_time: float | None = Field(default=None, gt=0, le=3600)
+    proxy: str | None = None
+    headers: dict[str, str] | None = None
     reassign_at: float | None = Field(default=None, ge=0.0, le=1.0)
     plugin_strategy: str | None = None
     plugin_scheduler: str | None = None
@@ -260,9 +265,13 @@ def main() -> None:
 
     import uvicorn
 
-    if args.concurrency != 3:
-        global app
-        app = create_app(DownloadService(concurrency=args.concurrency))
+    global app
+    app = create_app(DownloadService(concurrency=args.concurrency, store=JobStore()))
+    if args.host not in {"127.0.0.1", "localhost", "::1"}:
+        print(
+            "warning: the Web UI has no authentication; bind to 127.0.0.1 unless you trust the network",
+            flush=True,
+        )
     uvicorn.run(app, host=args.host, port=args.port)
 
 

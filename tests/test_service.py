@@ -277,6 +277,46 @@ class TestDownloadService(unittest.TestCase):
             finally:
                 service.shutdown()
 
+    def test_store_restores_interrupted_jobs(self) -> None:
+        """A running job in the store is requeued when the service starts."""
+        from segpull_ui.store import JobStore
+
+        store_path = Path(self.tmp.name) / "jobs.json"
+        JobStore(store_path).save(
+            [
+                {
+                    "id": "restored-job",
+                    "url": "https://example.test/restored.bin",
+                    "dest": None,
+                    "options": {"threads": 3},
+                    "status": "running",
+                    "error": None,
+                    "created_at": time.time(),
+                    "started_at": None,
+                    "finished_at": None,
+                    "result": None,
+                }
+            ]
+        )
+        service = DownloadService(
+            DownloadConfig(threads=2),
+            concurrency=1,
+            store=JobStore(store_path),
+        )
+        try:
+            rows = wait_for(
+                service,
+                lambda items: items and items[0]["status"] == "completed",
+            )
+            self.assertEqual(rows[0]["id"], "restored-job")
+            self.assertEqual(FakeDownloader.instances[-1].config.threads, 3)
+        finally:
+            service.shutdown()
+
+    def test_job_store_is_optional(self) -> None:
+        """A service without a store still works entirely in memory."""
+        self.assertIsNone(self.service.store)
+
 
 if __name__ == "__main__":
     unittest.main()

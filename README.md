@@ -79,6 +79,8 @@ python -m pip install -e ".[all]"
 
 保存目录留空时，文件保存在启动进程的当前目录。分片文件和 `.segpull-state.json` 由核心按 `{filename}.part-N` 规则管理；成功后默认清理，失败时保留以便续传。
 
+任务队列会持久化到用户状态文件（Windows 默认 `%APPDATA%\segpull-ui\jobs.json`，其他平台 `~/.segpull-ui/jobs.json`），可用 `SEGPULL_UI_STATE` 指定路径。进程重启后，未结束的任务会重新入队，核心根据分片和状态文件继续下载；已完成/失败/取消的任务也会保留在列表中，方便查看或重试。
+
 ## HTTP API
 
 | 方法 | 路径 | 说明 |
@@ -114,6 +116,10 @@ python -m pip install -e ".[all]"
   "timeout_ms": 3000,
   "stall_timeout_ms": 15000,
   "refresh_timeout_ms": 5000,
+  "low_speed_limit": "10K",
+  "low_speed_time": 30,
+  "proxy": "http://127.0.0.1:7890",
+  "headers": {"Authorization": "Bearer ...", "Referer": "https://example.com"},
   "reassign_at": 0.6,
   "plugin_strategy": "steady",
   "verify_tls": true
@@ -133,6 +139,13 @@ SSE 事件类型：`snapshot`、`job.created`、`job.updated`、`job.progress`�
 - `stall_timeout_ms` 控制多久没有新字节视为卡顿，`refresh_timeout_ms` 控制刷新签名链接的探测超时。
 - 插件目录：`~/.segpull/plugins`、`SEGPULL_PLUGINS` 或当前目录 `.segpull/plugins`。插件是普通 `.py` 文件，可注册 `register_strategy`、`register_scheduler`、`register_panel`；Web 表单会自动列出策略和调度器。
 - 插件代码在本地 Python 进程执行，没有沙箱；只加载可信文件。
+
+### 网络与批量设置
+
+- `low_speed_limit` / `low_speed_time`：持续低于该速度多少秒后按网络错误处理；`0` 关闭。
+- `proxy`：HTTP/HTTPS 代理，Web 表单和 Qt 表单均可填写。
+- `headers`：Web 支持每行 `Key: Value`；Qt 使用 JSON 对象。适合需要 `Authorization`、`Referer`、`Cookie` 的来源。
+- `rate_limit`：单个任务的上限。核心的 `download_many()` 和 CLI 批量模式会在任务之间共享同一个令牌桶；Web/Qt 目前为每个 URL 创建独立任务，因此各自计算限速。需要整批总带宽时，优先用 CLI `--rate-limit`。
 
 ## 作为库使用
 

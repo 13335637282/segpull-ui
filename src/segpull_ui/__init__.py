@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from .events import EventBus
 from .service import DownloadService, Job, JobStatus
+from .store import JobStore, default_state_path
 
 __version__ = "0.1.0"
 
@@ -18,4 +19,6 @@ __all__ = [
     "EventBus",
     "Job",
     "JobStatus",
+    "JobStore",
+    "default_state_path",
 ]
