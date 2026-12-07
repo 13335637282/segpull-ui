@@ -208,7 +208,7 @@ Web 测试使用 `fastapi.testclient` 和 `FakeDownloader`，不会访问公网�
 
 `segpull-ui` 0.2.1 发布到 PyPI；GitHub tag `v0.2.1` 对应同一版本。
 
-> 0.2.0 的 PyPI 上传在 Trusted Publisher 尚未配置时使用了 token 手动完成。后续用 tag 自动发布前，需要先为仓库 `13335637282/segpull-ui`、工作流 `release.yml` 在 PyPI 添加 Trusted Publisher，否则 release workflow 的 publish job 会报 `invalid-publisher`。
+> 0.2.0 / 0.2.1 的 PyPI 上传在 Trusted Publisher 尚未配置时使用了 token 手动完成。后续用 tag 自动发布前，需要先为仓库 `13335637282/segpull-ui`、工作流 `release.yml` 在 PyPI 添加 Trusted Publisher，否则 release workflow 的 publish job 会报 `invalid-publisher`。
 
 发布前检查：
 
