@@ -110,6 +110,7 @@ python -m pip install -e ".[all]"
   "chunk_size": "4M",
   "expected_hash": "0123...",
   "max_retries": 5,
+  "retry_limit_per_minute": 30,
   "timeout_ms": 3000,
   "stall_timeout_ms": 15000,
   "refresh_timeout_ms": 5000,
@@ -122,6 +123,8 @@ python -m pip install -e ".[all]"
 SSE 事件类型：`snapshot`、`job.created`、`job.updated`、`job.progress`、`job.threads`、`job.removed`。
 
 `verify_tls` 默认为 `true`；设为 `false` 后忽略 HTTPS 证书校验，适用于自签名证书或测试环境，不建议在不可信网络使用。
+
+`retry_limit_per_minute` 默认为 `30`，是单个分片在滑动 60 秒窗口内的重试上限；设为 `0` 表示不限速率。`max_retries` 是绝对总次数上限，设为 `0` 表示不限总次数。大文件慢网络建议 `max_retries=0`，用每分钟上限控制。
 
 ## 详情、重分配与插件
 

@@ -37,6 +37,9 @@ class TestAddDownloadDialog(unittest.TestCase):
             dialog.verify_tls.setChecked(False)
             values = dialog.values()
             self.assertFalse(values["options"]["verify_tls"])
+            self.assertEqual(values["options"]["retry_limit_per_minute"], 30)
+            dialog.retry_limit_per_minute.setValue(0)
+            self.assertEqual(dialog.values()["options"]["retry_limit_per_minute"], 0)
         finally:
             dialog.deleteLater()
 

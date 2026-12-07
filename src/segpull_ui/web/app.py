@@ -35,6 +35,7 @@ class JobCreate(BaseModel):
     rate_limit: str | int | None = None
     expected_hash: str | None = None
     max_retries: int | None = Field(default=None, ge=0, le=20)
+    retry_limit_per_minute: int | None = Field(default=None, ge=0, le=600)
     timeout_ms: int | None = Field(default=None, ge=100, le=120_000)
     stall_timeout_ms: int | None = Field(default=None, ge=0, le=600_000)
     refresh_timeout_ms: int | None = Field(default=None, ge=0, le=600_000)

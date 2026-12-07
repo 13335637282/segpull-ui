@@ -15,6 +15,7 @@ const dom = {
   rateLimit: document.getElementById("rate-limit"),
   chunkSize: document.getElementById("chunk-size"),
   maxRetries: document.getElementById("max-retries"),
+  retryLimitPerMinute: document.getElementById("retry-limit-per-minute"),
   timeoutMs: document.getElementById("timeout-ms"),
   stallTimeoutMs: document.getElementById("stall-timeout-ms"),
   refreshTimeoutMs: document.getElementById("refresh-timeout-ms"),
@@ -342,6 +343,7 @@ async function submitForm(event) {
   if (dom.rateLimit.value.trim()) base.rate_limit = dom.rateLimit.value.trim();
   if (dom.chunkSize.value.trim()) base.chunk_size = dom.chunkSize.value.trim();
   if (dom.maxRetries.value) base.max_retries = Number(dom.maxRetries.value);
+  if (dom.retryLimitPerMinute.value) base.retry_limit_per_minute = Number(dom.retryLimitPerMinute.value);
   if (dom.timeoutMs.value) base.timeout_ms = Number(dom.timeoutMs.value);
   if (dom.stallTimeoutMs.value) base.stall_timeout_ms = Number(dom.stallTimeoutMs.value);
   if (dom.refreshTimeoutMs.value) base.refresh_timeout_ms = Number(dom.refreshTimeoutMs.value);

@@ -75,6 +75,7 @@ class TestWebAPI(unittest.TestCase):
                 "dest": self.tmp.name,
                 "threads": 4,
                 "rate_limit": "1M",
+                "retry_limit_per_minute": 7,
             },
         )
         self.assertEqual(response.status_code, 201)
@@ -82,6 +83,7 @@ class TestWebAPI(unittest.TestCase):
         completed = self._wait_completed(job_id)
         self.assertEqual(completed["status"], "completed")
         self.assertEqual(completed["result"]["size"], 100)
+        self.assertEqual(FakeDownloader.instances[-1].config.retry_limit_per_minute, 7)
 
         listing = self.client.get("/api/jobs")
         self.assertEqual(listing.status_code, 200)

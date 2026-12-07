@@ -110,6 +110,15 @@ class AddDownloadDialog(QDialog):
         self.rate_limit.setPlaceholderText("如 2M，留空不限")
         self.chunk_size = QLineEdit()
         self.chunk_size.setPlaceholderText("如 4M")
+        self.max_retries = QSpinBox()
+        self.max_retries.setRange(0, 20)
+        self.max_retries.setValue(5)
+        self.max_retries.setSpecialValueText("不限")
+        self.retry_limit_per_minute = QSpinBox()
+        self.retry_limit_per_minute.setRange(0, 600)
+        self.retry_limit_per_minute.setValue(30)
+        self.retry_limit_per_minute.setSpecialValueText("不限")
+        self.retry_limit_per_minute.setToolTip("滑动 60 秒窗口内的重试次数上限；0 表示不限。")
         self.expected_hash = QLineEdit()
         self.expected_hash.setPlaceholderText("可选，SHA-256")
         self.verify_tls = QCheckBox("校验 SSL 证书")
@@ -125,6 +134,8 @@ class AddDownloadDialog(QDialog):
         form.addRow("最大线程", self.max_threads)
         form.addRow("限速", self.rate_limit)
         form.addRow("分片大小", self.chunk_size)
+        form.addRow("最大重试", self.max_retries)
+        form.addRow("每分钟重试", self.retry_limit_per_minute)
         form.addRow("期望哈希", self.expected_hash)
         form.addRow("SSL", self.verify_tls)
 
@@ -159,6 +170,8 @@ class AddDownloadDialog(QDialog):
             "thread_mode": self.mode.currentText(),
             "min_threads": self.min_threads.value(),
             "max_threads": self.max_threads.value(),
+            "max_retries": self.max_retries.value(),
+            "retry_limit_per_minute": self.retry_limit_per_minute.value(),
             "verify_tls": self.verify_tls.isChecked(),
         }
         if self.dest.text().strip():
