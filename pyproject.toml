@@ -36,6 +36,7 @@ all = [
 [project.scripts]
 segpull-web = "segpull_ui.web.app:main"
 segpull-qt = "segpull_ui.qt.app:main"
+segpull-ui = "segpull_ui.launcher:main"
 
 [project.urls]
 Homepage = "https://github.com/13335637282/segpull-ui"

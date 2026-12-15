@@ -90,6 +90,41 @@ python -m pip install -e ".[all]"
 - 所有响应带 `Content-Security-Policy`、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer` 等响应头。
 - 任务只接受 `http://` / `https://` URL；服务端错误不会回显敏感配置。
 
+## 单文件 EXE（Web + Qt）
+
+PyInstaller 可以把 Web 和 Qt 两个界面打到一个 `segpull-ui.exe` 中，目标机器不需要安装 Python、FastAPI、Uvicorn 或 PySide6：
+
+```powershell
+py -3.11 -m pip install pyinstaller
+py -3.11 -m PyInstaller --noconfirm --clean segpull-ui.spec
+```
+
+产物位于 `dist/segpull-ui.exe`。启动方式：
+
+```powershell
+# 默认启动 Qt 桌面窗口
+.\dist\segpull-ui.exe
+
+# 启动 Web 服务，默认 http://127.0.0.1:8765
+.\dist\segpull-ui.exe web
+.\dist\segpull-ui.exe web --host 127.0.0.1 --port 8765 --concurrency 3
+
+# 显式指定 Qt
+.\dist\segpull-ui.exe qt --concurrency 3
+
+# 查看版本/帮助
+.\dist\segpull-ui.exe --version
+.\dist\segpull-ui.exe --help
+```
+
+说明：
+
+- `segpull-ui.exe` 是 onefile 包，首次/冷启动需要解压到临时目录，可能等待数秒；exe 约 70 MB（含 PySide6 和 C++ 后端）。
+- 内置了 `segpull` 及 `segpull._native`；Web 健康检查 `GET /api/health` 可确认 `"backend": "cpp", "native": true`。
+- 仍可加载 `~/.segpull/plugins` 下的 `.py` 插件；任务状态仍写入用户状态目录，不写进 exe。
+- 为保留 Web 日志和排错信息，exe 使用控制台模式；双击时会显示一个命令行窗口。
+- exe 未做代码签名，Windows SmartScreen 可能提示“未知发布者”。
+
 ## HTTP API
 
 | 方法 | 路径 | 说明 |
