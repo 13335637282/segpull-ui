@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 import uuid
@@ -54,6 +55,7 @@ class Job:
     url: str
     dest: Path | None
     config: DownloadConfig
+    dest_is_dir: bool = False
     options: dict[str, Any] = field(default_factory=dict)
     status: JobStatus = JobStatus.QUEUED
     progress: ProgressInfo | None = None
@@ -95,6 +97,7 @@ class Job:
             "id": self.id,
             "url": self.url,
             "dest": str(self.dest) if self.dest else None,
+            "dest_is_dir": self.dest_is_dir,
             "status": self.status.value,
             "progress": self.progress.as_dict() if self.progress else None,
             "threads": self.threads.as_dict() if self.threads else None,
@@ -174,6 +177,7 @@ class DownloadService:
                     url=str(record["url"]),
                     dest=Path(dest_text).expanduser() if dest_text else None,
                     config=config,
+                    dest_is_dir=bool(record.get("dest_is_dir", False)),
                     options=options,
                     status=status,
                     error=record.get("error"),
@@ -233,6 +237,7 @@ class DownloadService:
             "id": job.id,
             "url": job.url,
             "dest": str(job.dest) if job.dest else None,
+            "dest_is_dir": job.dest_is_dir,
             "options": options,
             "status": job.status.value,
             "error": job.error,
@@ -267,6 +272,7 @@ class DownloadService:
         url: str,
         *,
         dest: str | Path | None = None,
+        dest_is_dir: bool = False,
         **overrides: Any,
     ) -> Job:
         """
@@ -280,6 +286,7 @@ class DownloadService:
         Args:
             url (str): 下载地址。English: download URL.
             dest (str | Path | None, optional): 目标文件或目录；为空时使用默认目录。English: destination file or directory; defaults to the configured directory. 默认：``None``；default: ``None``.
+            dest_is_dir (bool, optional): 是否把 dest 当作目录（即使目录尚不存在）。English: whether dest is a directory even when it does not exist yet. 默认：``False``；default: ``False``.
             **overrides (Any, optional): 覆盖 DownloadConfig 字段的额外参数。English: extra DownloadConfig field overrides. 默认：空字典；default: empty mapping.
         """
         url = str(url).strip()
@@ -303,6 +310,7 @@ class DownloadService:
             url=url,
             dest=Path(dest).expanduser() if dest else None,
             config=config,
+            dest_is_dir=bool(dest_is_dir),
             options=dict(overrides),
             cancel_event=cancel_event,
         )
@@ -318,6 +326,7 @@ class DownloadService:
         urls: list[str],
         *,
         dest: str | Path | None = None,
+        dest_is_dir: bool = False,
         **overrides: Any,
     ) -> list[Job]:
         """
@@ -326,9 +335,13 @@ class DownloadService:
         Args:
             urls (list[str]): 下载地址列表。English: list of download URLs.
             dest (str | Path | None, optional): 目标文件或目录；为空时使用默认目录。English: destination file or directory; defaults to the configured directory. 默认：``None``；default: ``None``.
+            dest_is_dir (bool, optional): 是否把 dest 当作目录。English: whether dest is a directory. 默认：``False``；default: ``False``.
             **overrides (Any, optional): 覆盖 DownloadConfig 字段的额外参数。English: extra DownloadConfig field overrides. 默认：空字典；default: empty mapping.
         """
-        return [self.add_job(url, dest=dest, **overrides) for url in urls]
+        return [
+            self.add_job(url, dest=dest, dest_is_dir=dest_is_dir, **overrides)
+            for url in urls
+        ]
 
     def snapshot(self) -> list[dict[str, Any]]:
         """Return every job as JSON-friendly data, oldest first."""
@@ -528,9 +541,14 @@ class DownloadService:
         )
         monitor_thread.start()
         try:
+            dest: str | Path | None = job.dest
+            if dest is not None and job.dest_is_dir:
+                dest = Path(dest)
+                dest.mkdir(parents=True, exist_ok=True)
+                dest = os.fspath(dest).rstrip("/\\") + os.sep
             result = downloader.download(
                 job.url,
-                job.dest,
+                dest,
                 progress=lambda info: self._on_progress(job_id, info),
             )
             with self._lock:

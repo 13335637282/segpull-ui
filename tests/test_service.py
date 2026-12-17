@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 import unittest
@@ -20,6 +21,7 @@ class FakeDownloader:
     """A fast downloader double that does not touch the network."""
 
     instances: list[FakeDownloader] = []
+    destinations: list[str] = []
 
     def __init__(self, config: DownloadConfig) -> None:
         """Store the config so tests can inspect per-job overrides."""
@@ -61,6 +63,7 @@ class FakeDownloader:
     ) -> DownloadResult:
         """Emit progress and complete immediately."""
         self.started = True
+        type(self).destinations.append(str(dest) if dest is not None else "")
         if callable(progress):
             progress(
                 ProgressInfo(
@@ -173,6 +176,16 @@ class TestDownloadService(unittest.TestCase):
         self.assertEqual(payload["status"], "completed")
         self.assertEqual(FakeDownloader.instances[-1].config.threads, 4)
         self.assertIsNotNone(FakeDownloader.instances[-1].config.rate_limit)
+
+    def test_dest_is_dir_passes_trailing_separator(self) -> None:
+        dest = Path(self.tmp.name) / "new-output"
+        self.service.add_job(
+            "https://example.test/file.bin",
+            dest=dest,
+            dest_is_dir=True,
+        )
+        wait_for(self.service, lambda rows: rows[0]["status"] == "completed")
+        self.assertTrue(FakeDownloader.destinations[-1].endswith(os.sep))
 
     def test_verify_tls_override(self) -> None:
         """TLS certificate verification can be disabled per job."""

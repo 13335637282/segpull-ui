@@ -356,7 +356,7 @@ class MainWindow(QMainWindow):
         errors: list[str] = []
         for url in values["urls"]:
             try:
-                self.service.add_job(url, **values["options"])
+                self.service.add_job(url, dest_is_dir=True, **values["options"])
                 added += 1
             except Exception as exc:  # noqa: BLE001 - shown to the user
                 errors.append(f"{url}: {exc}")

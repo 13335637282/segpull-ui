@@ -29,6 +29,7 @@ class JobCreate(BaseModel):
 
     url: str
     dest: str | None = None
+    dest_is_dir: bool = True
     threads: int | None = Field(default=None, ge=1, le=64)
     thread_mode: Literal["fixed", "dynamic"] | None = None
     min_threads: int | None = Field(default=None, ge=1, le=64)
@@ -162,8 +163,11 @@ def create_app(service: DownloadService | None = None) -> FastAPI:
         options = body.model_dump(exclude_none=True)
         url = options.pop("url")
         dest = options.pop("dest", None)
+        dest_is_dir = bool(options.pop("dest_is_dir", True))
         try:
-            job = app.state.service.add_job(url, dest=dest, **options)
+            job = app.state.service.add_job(
+                url, dest=dest, dest_is_dir=dest_is_dir, **options
+            )
         except (ValueError, RuntimeError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"job": _job_payload(job)}

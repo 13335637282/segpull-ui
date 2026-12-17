@@ -70,6 +70,17 @@ Qt 用 PySide6（LGPL），不使用 PyQt6，避免 GPL 约束。
 python -m pip install -e ".[all]"
 ```
 
+## Chrome 扩展
+
+仓库的 `extension/` 是一个 Manifest V3 Chrome 扩展，用来把当前页面、链接或页面中的多个链接发送到**本机 segpull 服务**。扩展不包含下载器本身，下载、多线程调度、断点续传仍由 `segpull` 完成。
+
+1. 先启动本机服务：`segpull-ui.exe web`（或 `segpull-web`），默认地址 `http://127.0.0.1:8765`。
+2. Chrome 打开 `chrome://extensions/`，启用「开发者模式」，点击「加载已解压的扩展程序」，选择 `extension/` 目录。
+3. 点击工具栏的 segpull 图标，或在链接/页面上使用右键菜单「使用 segpull 下载…」。
+4. 扩展设置页可改本机服务地址（只支持 `127.0.0.1` / `localhost`）、默认线程数、默认保存目录及默认 SSL 证书校验。
+
+扩展需要访问本机地址，保存目录是运行 segpull 服务的机器上的路径，而不是 Chrome 的下载目录。详细说明和权限列表见 [`extension/README.md`](extension/README.md)。
+
 ## 使用
 
 1. 在左侧粘贴一个或多个 URL（每行一个）。

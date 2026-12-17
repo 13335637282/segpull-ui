@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>segpull 下载助手</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="" width="28" height="28" />
+        <div>
+          <div class="brand-name">segpull</div>
+          <div class="brand-sub">下载助手</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="options" class="icon-button" title="设置" aria-label="设置">⚙</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="card">
+        <div class="health-row">
+          <span id="health-dot" class="dot offline"></span>
+          <span id="health-text">正在连接本机服务…</span>
+          <button id="retry-health" class="link-button">检测</button>
+        </div>
+
+        <label class="field-label" for="urls">下载链接（每行一个）</label>
+        <textarea
+          id="urls"
+          rows="4"
+          spellcheck="false"
+          placeholder="https://example.com/file.zip&#10;https://example.com/another.iso"
+        ></textarea>
+
+        <div class="grid">
+          <label class="field">
+            <span>保存目录 <small>留空使用服务端默认</small></span>
+            <input id="dest" type="text" placeholder="D:\\Downloads" spellcheck="false" />
+          </label>
+          <label class="field compact">
+            <span>线程数</span>
+            <input id="threads" type="number" min="1" max="64" value="4" />
+          </label>
+        </div>
+
+        <label class="check">
+          <input id="verify-tls" type="checkbox" checked />
+          <span>校验 SSL 证书</span>
+        </label>
+
+        <div class="actions">
+          <button id="send" class="primary">添加到 segpull</button>
+          <button id="grab" class="secondary">抓取当前页链接</button>
+        </div>
+        <p id="message" class="message" role="status"></p>
+      </section>
+
+      <section class="card queue-card">
+        <div class="section-head">
+          <h2>最近任务</h2>
+          <button id="open-web" class="link-button">打开 Web 界面</button>
+        </div>
+        <div id="jobs" class="jobs">
+          <p class="empty">正在读取任务…</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>本机 segpull 多线程下载</span>
+      <span id="server-label"></span>
+    </footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>segpull 下载助手设置</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="header">
+        <img src="icons/icon48.png" alt="" width="36" height="36" />
+        <div>
+          <h1>segpull 下载助手</h1>
+          <p>扩展只负责把链接发送给本机 segpull 服务，下载与多线程调度由 segpull 完成。</p>
+        </div>
+      </header>
+
+      <form id="settings-form" class="card">
+        <label class="field">
+          <span>本机服务地址</span>
+          <input id="server-url" type="text" placeholder="http://127.0.0.1:8765" spellcheck="false" />
+          <small>仅支持 http://127.0.0.1:&lt;端口&gt; 或 http://localhost:&lt;端口&gt;，需先启动 segpull UI 服务。</small>
+        </label>
+
+        <div class="row">
+          <label class="field">
+            <span>默认线程数</span>
+            <input id="threads" type="number" min="1" max="64" value="4" />
+            <small>1–64，可在弹窗中为单个任务临时修改。</small>
+          </label>
+          <label class="field">
+            <span>默认保存目录</span>
+            <input id="dest" type="text" placeholder="留空使用服务端默认目录" spellcheck="false" />
+            <small>这是运行 segpull 服务的本机路径，不是浏览器下载目录。</small>
+          </label>
+        </div>
+
+        <label class="check">
+          <input id="verify-tls" type="checkbox" checked />
+          <span>默认校验下载源的 SSL 证书</span>
+        </label>
+
+        <div class="actions">
+          <button type="submit" class="primary">保存设置</button>
+          <button type="button" id="test" class="secondary">测试连接</button>
+          <button type="button" id="reset" class="secondary">恢复默认</button>
+        </div>
+        <p id="status" class="status" role="status"></p>
+      </form>
+
+      <section class="card help">
+        <h2>使用方式</h2>
+        <ol>
+          <li>启动本机服务：双击 <code>segpull-ui.exe web</code> 对应的控制台窗口，或运行 <code>segpull-ui web</code>。</li>
+          <li>在 Chrome 中点击工具栏的 segpull 图标：粘贴链接、抓取当前页链接、查看任务队列。</li>
+          <li>也可以直接右键链接或页面，使用「使用 segpull 下载…」菜单。</li>
+        </ol>
+        <p class="note">
+          浏览器扩展无法直接进行多线程下载；所有任务都需要本机服务处于运行状态。服务只监听
+          127.0.0.1 时，不会暴露到局域网。
+        </p>
+      </section>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>
